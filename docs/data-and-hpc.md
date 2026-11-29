@@ -32,11 +32,23 @@ with h5py.File("data/em2d_task.h5", "r") as f:
 
 ## Cluster resources
 
-- Dataset: `/courses/CS6180.202710/shared/final_proj/em2d_task.h5` (approximately 0.63 GB)
-- Staff baseline: `/courses/CS6180.202710/shared/final_proj/pca_gp.py`
+- Dataset: `/courses/CS6180.202710/shared/final_proj_emfield/em2d_task.h5` (approximately 0.63 GB)
+- Staff baseline: `/courses/CS6180.202710/shared/final_proj_emfield/pca_gp.py`
 - GPU partition: `courses-gpu`
 - Baseline dependencies: numpy, scipy, h5py, scikit-learn
 - Staff estimate: baseline about 25 minutes on 8 CPUs; each model a few GPU-hours. Actual runtimes will be recorded with the experiments.
+
+### Dataset location changed on 2026-11-25
+
+Course staff moved the shared files from `/courses/CS6180.202710/shared/final_proj/` to `/courses/CS6180.202710/shared/final_proj_emfield/`. The old directory no longer contains the dataset. The file itself is unchanged: it is still 628,631,589 bytes, with the same modification time and SHA-256 `7670297247077ee223a572b724e45236a6970a1f38da02f9a96e074ca0215af2`. Round 3 confirmation training verified this hash before training.
+
+The experiment code and submission scripts in this repository still name the old path. Many of them are frozen, because their source hashes are recorded in result provenance and checked by Round 3. Do not edit them. Pass the new path instead:
+
+- Python entry points take `--data`, for example `train.py`, `run.py`, `evaluate.py` and `run_baseline.py`.
+- `experiments-round-2/run.sbatch` reads the `ROUND2_DATA` environment variable.
+- The other `run.sbatch` files hard-code `--data`. Submit a small wrapper that calls the unchanged Python entry point with the new path. See [results/round3/confirm-12143806/run_confirm.sbatch](../results/round3/confirm-12143806/run_confirm.sbatch) for an example.
+
+The copy in the GitHub release linked above is the same file and needs none of this.
 
 ## HDF5 schema
 
@@ -64,7 +76,7 @@ The normalized z grid is shared across designs. The y grid depends on w/h, spann
 On Explorer:
 
 ```sh
-ls -lah /courses/CS6180.202710/shared/final_proj
+ls -lah /courses/CS6180.202710/shared/final_proj_emfield
 ```
 
 Inspect the baseline's usage and dependency versions before running it. Verify HDF5 keys, shapes, split counts, disjoint splits, mask convention, and finite values. Follow any staff environment instructions in the shared directory. Submit jobs through the cluster scheduler using the appropriate course allocation. Keep dataset copies out of Git history; use the dataset Release for distribution. The small DeepONet baseline checkpoint is stored with its run results. Larger model checkpoints should be distributed as Release assets.

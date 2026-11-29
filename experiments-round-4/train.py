@@ -1,0 +1,243 @@
+"""Train a residual model on top of the frozen 4R U-Net.
+
+--arm diffusion   Arm A: conditional DDPM on r = u − u_4R (Experiment 6 architecture, 4R base).
+--arm regression  Arm B: the same network, zero noisy planes and t = 0, predicting r directly.
+
+Both arms share the Round 3 optimizer protocol and select their best EMA checkpoint by
+generated-field MSE on validation. Test splits are never loaded here.
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+from dataclasses import asdict
+import json
+import math
+from pathlib import Path
+import time
+
+import numpy as np
+import torch
+
+from common import (DEFAULT_DATA, NAMES, Residual, ResidualData, Schedule, ScheduleSpec, dump, field_scores, legacy,
+                    masked_epsilon_objective, predict_regression, provenance, sample_residual, save_checkpoint, setup,
+                    sha, sync, tensors, validation_rows)
+
+
+@torch.inference_mode()
+def noise_validation(model, data, transform, alpha, device, batch_size):
+    """Diagnostic only; fixed timesteps and noise every call (see docs/validation-audit-20261129.md)."""
+    model.eval()
+    generator = torch.Generator(device=device).manual_seed(9137)
+    total, count = 0., 0
+    rows = data.splits["val"]
+    for start in range(0, len(rows), batch_size):
+        batch = data.batch(rows[start:start + batch_size], device)
+        valid = (~batch["mask"])[:, None]
+        target = transform.target(batch)
+        t = torch.randint(len(alpha), (len(target),), device=device, generator=generator)
+        noise = torch.randn(target.shape, device=device, generator=generator) * valid
+        a = alpha[t, None, None, None]
+        pred = model((a.sqrt() * target + (1 - a).sqrt() * noise) * valid, t, batch["x"], transform.condition(batch))
+        total += float(((pred - noise).square() * valid).sum())
+        count += int(valid.sum()) * 2
+    return total / count
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--arm", choices=["diffusion", "regression"], required=True)
+    parser.add_argument("--data", default=DEFAULT_DATA)
+    parser.add_argument("--base-predictions", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--resume", action="store_true", help="Continue from OUTPUT/last.pt at the next epoch")
+    parser.add_argument("--schedule", choices=NAMES, default="warmup-cosine")
+    parser.add_argument("--lr", type=float, default=1e-4)
+    parser.add_argument("--min-lr", type=float, default=1e-6)
+    parser.add_argument("--warmup-epochs", type=int, default=5)
+    parser.add_argument("--epochs", type=int, default=500)
+    parser.add_argument("--max-train-hours", type=float, default=6.5)
+    parser.add_argument("--batch-size", type=int, default=16)
+    parser.add_argument("--base", type=int, default=36)
+    parser.add_argument("--seed", type=int, default=6180)
+    parser.add_argument("--field-interval", type=int, default=20, help="Diffusion arm only; regression validates every epoch")
+    parser.add_argument("--validation-count", type=int, default=128, help="Diffusion field-selection panel size")
+    parser.add_argument("--field-steps", type=int, default=50)
+    parser.add_argument("--device", choices=["cpu", "cuda"], default="cuda")
+    parser.add_argument("--smoke", action="store_true")
+    args = parser.parse_args(argv)
+    if args.device == "cpu" and not args.smoke:
+        parser.error("CPU is reserved for --smoke")
+    if args.schedule == "constant":
+        args.warmup_epochs = 0
+    if args.smoke:
+        args.epochs, args.field_interval, args.field_steps, args.validation_count, args.batch_size = 2, 1, 2, 2, 2
+        args.base = min(args.base, 8)
+    if args.output.exists() and any(args.output.iterdir()) and not args.resume:
+        parser.error("Output exists; use a new directory or --resume")
+    args.output.mkdir(parents=True, exist_ok=True)
+
+    device = setup(args.seed, args.device)
+    data = ResidualData(args.data, args.base_predictions)
+    if args.smoke:
+        data.splits = {k: v[:4] for k, v in data.splits.items()}
+    field_mean, field_std = data.statistics("field")
+    residual_mean, residual_std = data.statistics("residual")
+    transform = Residual(*tensors(field_mean, field_std, device), *tensors(residual_mean, residual_std, device))
+    panel = validation_rows(data, args.validation_count) if args.arm == "diffusion" else data.splits["val"]
+    steps_per_epoch = math.ceil(len(data.splits["train"]) / args.batch_size)
+    max_updates = steps_per_epoch * args.epochs
+    warmup = 0 if args.schedule == "constant" else min(args.warmup_epochs * steps_per_epoch, max_updates - 2)
+    scheduler = Schedule(ScheduleSpec(args.schedule, max_updates, warmup, args.lr, args.min_lr))
+
+    model = legacy.ConditionalUNet(residual=True, base=args.base).to(device)
+    ema = copy.deepcopy(model).eval().requires_grad_(False)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0)
+    alpha = legacy.schedule(device)
+    config = {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}
+    config.update({
+        "experiment": "residual-4r-" + args.arm, "schedule_config": asdict(scheduler.spec), "max_updates": max_updates,
+        "parameters": sum(p.numel() for p in model.parameters()), "smoke_test_only": args.smoke,
+        "field_mean": field_mean.tolist(), "field_std": field_std.tolist(),
+        "residual_mean": residual_mean.tolist(), "residual_std": residual_std.tolist(),
+        "normalization_fit": "valid training pixels only", "base_predictions_sha256": sha(args.base_predictions),
+        "base_checkpoint_sha256": data.base_attrs["checkpoint_sha256"], "data_sha256": sha(args.data),
+        "split_hashes": data.fields.split_hashes(), "selection_rows": [int(r) for r in panel],
+        "network": "experiments/remaining/models.py ConditionalUNet(residual=True): input = 2 residual planes + 2 standardized 4R planes",
+        "objective": ("masked epsilon MSE on the standardized residual, 1,000 linear steps" if args.arm == "diffusion"
+                      else "masked MSE on the standardized residual; zero noisy planes, t = 0"),
+        "precision": "float32", "ema_decay": .999, "gradient_clip": 1.0,
+        "selection": ("global masked field MSE, fixed validation panel, DDIM eta=0, draw seed 6180, every field-interval epochs"
+                      if args.arm == "diffusion" else "global masked field MSE on all validation designs, every epoch"),
+        **provenance(device)})
+    if args.smoke:
+        config["smoke_note"] = "CPU fixture run; not a result"
+
+    epoch, best_field, best_noise, elapsed = 1, float("inf"), float("inf"), 0.
+    if args.resume:
+        last = torch.load(args.output / "last.pt", map_location="cpu", weights_only=False)
+        for key in ("arm", "schedule_config", "base", "seed", "batch_size", "data_sha256", "base_predictions_sha256",
+                    "residual_mean", "residual_std", "source_sha256"):
+            if last["config"][key] != config[key]:
+                raise ValueError(f"Resume protocol mismatch: {key}")
+        model.load_state_dict(last["model"])
+        ema.load_state_dict(last["ema"])
+        optimizer.load_state_dict(last["optimizer"])
+        scheduler.load_state_dict(last["scheduler"])
+        epoch, best_field, best_noise, elapsed = last["epoch"] + 1, last["best_field"], last["best_noise"], last["elapsed"]
+        np.random.set_state(last["numpy_rng"])
+        torch.set_rng_state(last["torch_rng"].cpu())
+        if device.type == "cuda":
+            torch.cuda.set_rng_state_all([s.cpu() for s in last["cuda_rng"]])
+        config["resumed_from_epoch"] = last["epoch"]
+    dump(args.output / "config.json", config)
+
+    def predictor(net):
+        if args.arm == "diffusion":
+            return lambda batch, ids, seed: sample_residual(net, batch, ids, 6180 if seed is None else seed,
+                                                            transform, alpha, args.field_steps)
+        return lambda batch, ids, seed: predict_regression(net, batch, transform)
+
+    def weights(at_epoch):
+        return {"model": ema.state_dict(), "config": config, "epoch": at_epoch, "updates": scheduler.completed}
+
+    sync(device)
+    begin = time.perf_counter()
+    reason = "updates"
+    with (args.output / "history.jsonl").open("a", buffering=1) as history:
+        if not (args.output / "best-field.pt").exists():
+            value = field_scores(predictor(ema), data, panel, device, args.batch_size)
+            best_field = value["masked_mse_global"]
+            save_checkpoint(args.output / "best-field.pt", weights(0))
+            history.write(json.dumps({"event": "initial_field_validation", "epoch": 0, "field": value}) + "\n")
+        while scheduler.completed < max_updates:
+            if elapsed + time.perf_counter() - begin >= args.max_train_hours * 3600:
+                reason = "training_budget"
+                break
+            model.train()
+            order = np.random.permutation(data.splits["train"])
+            losses, lrs = [], []
+            for start in range(0, len(order), args.batch_size):
+                batch = data.batch(order[start:start + args.batch_size], device)
+                target = transform.target(batch)
+                condition = transform.condition(batch)
+                if args.arm == "diffusion":
+                    valid = (~batch["mask"])[:, None]
+                    t = torch.randint(1000, (len(target),), device=device)
+                    noise = torch.randn_like(target) * valid
+                    a = alpha[t, None, None, None]
+                    noisy = (a.sqrt() * target + (1 - a).sqrt() * noise) * valid
+                    loss, _, _ = masked_epsilon_objective(model(noisy, t, batch["x"], condition), noise, batch["mask"], alpha[t])
+                else:
+                    zeros = torch.zeros_like(target)
+                    t = torch.zeros(len(target), device=device, dtype=torch.long)
+                    loss, _, _ = masked_epsilon_objective(model(zeros, t, batch["x"], condition), target, batch["mask"], alpha[t])
+                if not torch.isfinite(loss):
+                    raise RuntimeError("Non-finite training loss")
+                lrs.append(scheduler.apply(optimizer))
+                optimizer.zero_grad(set_to_none=True)
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(model.parameters(), 1.)
+                optimizer.step()
+                with torch.no_grad():
+                    for averaged, current in zip(ema.parameters(), model.parameters()):
+                        averaged.lerp_(current, .001)
+                scheduler.advance()
+                losses.append(loss.item())
+                if scheduler.completed >= max_updates:
+                    break
+            row = {"epoch": epoch, "updates": scheduler.completed, "train_loss": float(np.mean(losses)),
+                   "lr_first": lrs[0], "lr_last": lrs[-1], "field": None}
+            if args.arm == "diffusion":
+                row["validation_noise_mse"] = noise_validation(ema, data, transform, alpha, device, args.batch_size)
+                if row["validation_noise_mse"] < best_noise:
+                    best_noise = row["validation_noise_mse"]
+                    save_checkpoint(args.output / "best-noise.pt", weights(epoch))
+            if args.arm == "regression" or epoch % args.field_interval == 0 or scheduler.completed >= max_updates:
+                row["field"] = field_scores(predictor(ema), data, panel, device, args.batch_size)
+                if row["field"]["masked_mse_global"] < best_field:
+                    best_field = row["field"]["masked_mse_global"]
+                    save_checkpoint(args.output / "best-field.pt", weights(epoch))
+            sync(device)
+            row["total_train_seconds"] = elapsed + time.perf_counter() - begin
+            history.write(json.dumps(row, allow_nan=False) + "\n")
+            print("RESIDUAL_EPOCH", json.dumps(row), flush=True)
+            save_checkpoint(args.output / "last.pt", {
+                "model": model.state_dict(), "ema": ema.state_dict(), "optimizer": optimizer.state_dict(),
+                "scheduler": scheduler.state_dict(), "config": config, "epoch": epoch, "best_field": best_field,
+                "best_noise": best_noise, "elapsed": row["total_train_seconds"], "numpy_rng": np.random.get_state(),
+                "torch_rng": torch.get_rng_state(),
+                "cuda_rng": torch.cuda.get_rng_state_all() if device.type == "cuda" else []})
+            epoch += 1
+
+    duration = elapsed + time.perf_counter() - begin
+    validation = {"smoke_test_only": args.smoke, "stop_reason": reason, "total_train_seconds": duration,
+                  "updates": scheduler.completed, "target_updates": max_updates, "checkpoints": {}}
+    confirm_begin = time.perf_counter()
+    names = ("best-field", "best-noise") if args.arm == "diffusion" else ("best-field",)
+    for name in names:
+        path = args.output / f"{name}.pt"
+        if not path.exists():
+            continue
+        chosen = torch.load(path, map_location="cpu", weights_only=False)
+        ema.load_state_dict(chosen["model"])
+        if args.arm == "diffusion":
+            step_list = (2, 3) if args.smoke else (20, 50)
+            seeds = (6180,) if args.smoke else (6180, 6181, 6182)
+            scores = {}
+            for steps in step_list:
+                predict = lambda batch, ids, seed, s=steps: sample_residual(ema, batch, ids, seed, transform, alpha, s)
+                scores[str(steps)] = field_scores(predict, data, data.splits["val"], device, args.batch_size, seeds)
+        else:
+            scores = {"deterministic": field_scores(predictor(ema), data, data.splits["val"], device, args.batch_size)}
+        validation["checkpoints"][name] = {"epoch": chosen["epoch"], "sha256": sha(path), "scores": scores}
+    validation["full_validation_seconds"] = time.perf_counter() - confirm_begin
+    dump(args.output / "validation.json", validation)
+    dump(args.output / "complete.json", {"status": "complete" if scheduler.completed == max_updates else "incomplete",
+                                         "smoke_test_only": args.smoke, "updates": scheduler.completed,
+                                         "target_updates": max_updates})
+    print("RESIDUAL_TRAIN_COMPLETE", str(args.output), flush=True)
+
+
+if __name__ == "__main__":
+    main()

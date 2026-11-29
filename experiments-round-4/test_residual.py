@@ -1,0 +1,113 @@
+"""CPU checks: residual transform, deterministic sampling, and an end-to-end smoke run of both arms."""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+import h5py
+import numpy as np
+import torch
+
+import base_predictions
+import evaluate
+import train
+from common import Residual, ResidualData, legacy, make_model, sample_residual, tensors
+
+
+def fixture(path):
+    rng = np.random.default_rng(17)
+    n = 12
+    mask = np.zeros((n, 64, 128), dtype=bool)
+    mask[:, 31:34, 60:68] = True
+    with h5py.File(path, "w") as f:
+        f["x"] = rng.uniform(-1, 1, (n, 4)).astype(np.float32)
+        f["u"] = (rng.normal(0, .1, (n, 2, 64, 128)).astype(np.float32) * (~mask[:, None])).clip(-1, 1)
+        f["mask"] = mask
+        f["y_over_h"] = np.tile(np.linspace(-6, 6, 128, dtype=np.float32), (n, 1))
+        f["z_over_h"] = np.tile(np.linspace(0, 1, 64, dtype=np.float32) ** 2 * 8, (n, 1))
+        for name, rows in {"train": np.arange(4), "val": np.arange(4, 8), "test": np.arange(8, 10),
+                           "test_extrap": np.arange(10, 12)}.items():
+            f[f"split/{name}"] = rows
+
+
+def fake_4r(path):
+    torch.manual_seed(3)
+    model = make_model("paired", 8)
+    with torch.no_grad():
+        model.output[-1].weight.normal_(0, .05)
+    torch.save({"model": model.state_dict(), "epoch": 1, "validation_masked_mse": 0.,
+                "config": {"experiment": "4R", "base": 8, "target_mean": [0., 0.], "target_std": [.1, .1]}}, path)
+
+
+class ResidualTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        root = Path(cls.tmp.name)
+        cls.data, cls.ckpt, cls.base = root / "data.h5", root / "4r.pt", root / "base.h5"
+        fixture(cls.data)
+        fake_4r(cls.ckpt)
+        base_predictions.main(["--data", str(cls.data), "--checkpoint", str(cls.ckpt), "--output", str(cls.base),
+                               "--device", "cpu", "--smoke"])
+        cls.root = root
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_base_predictions_are_bounded_and_masked(self):
+        with h5py.File(self.base) as f, h5py.File(self.data) as d:
+            base, mask = f["u_base"][:], d["mask"][:]
+        self.assertTrue(np.isfinite(base).all() and np.abs(base).max() <= 1)
+        self.assertTrue((base[np.broadcast_to(mask[:, None], base.shape)] == 0).all())
+        self.assertGreater(np.abs(base).max(), 0)
+
+    def test_residual_transform_round_trip(self):
+        data = ResidualData(self.data, self.base)
+        fm, fs = data.statistics("field")
+        rm, rs = data.statistics("residual")
+        transform = Residual(*tensors(fm, fs, "cpu"), *tensors(rm, rs, "cpu"))
+        batch = data.batch(data.splits["val"], "cpu")
+        recovered = transform.field(transform.target(batch), batch)
+        self.assertLess(float((recovered - batch["u"]).abs().max()), 1e-5)
+
+    def test_sampling_is_deterministic_and_masked(self):
+        data = ResidualData(self.data, self.base)
+        transform = Residual(*tensors(*data.statistics("field"), "cpu"), *tensors(*data.statistics("residual"), "cpu"))
+        model = legacy.ConditionalUNet(residual=True, base=8)
+        batch = data.batch(data.splits["val"], "cpu")
+        ids = data.sample_ids[data.splits["val"]]
+        alpha = legacy.schedule("cpu")
+        a = sample_residual(model, batch, ids, 6180, transform, alpha, 3)
+        b = sample_residual(model, batch, ids, 6180, transform, alpha, 3)
+        self.assertTrue(torch.equal(a, b))
+        self.assertTrue((a.masked_select(batch["mask"][:, None].expand_as(a)) == 0).all())
+
+    def test_both_arms_train_and_evaluate(self):
+        for arm in ("diffusion", "regression"):
+            run = self.root / f"run-{arm}"
+            train.main(["--arm", arm, "--data", str(self.data), "--base-predictions", str(self.base),
+                        "--output", str(run), "--device", "cpu", "--smoke"])
+            validation = json.loads((run / "validation.json").read_text())
+            self.assertIn("best-field", validation["checkpoints"])
+            self.assertEqual(json.loads((run / "complete.json").read_text())["status"], "complete")
+            out = self.root / f"eval-{arm}"
+            evaluate.main(["--run", str(run), "--split", "test", "--data", str(self.data), "--base-predictions",
+                           str(self.base), "--draws", "3", "--output", str(out), "--device", "cpu", "--allow-smoke"])
+            metrics = json.loads((out / "metrics.json").read_text())
+            self.assertLess(metrics["zero_residual_max_abs_metric_gap"], 1e-5)
+            if arm == "diffusion":
+                self.assertEqual(sorted(metrics["ensembles"]), ["1", "3"])
+                self.assertIn("mean_valid_pixel_sample_variance", metrics["ensembles"]["3"])
+
+    def test_evaluate_refuses_smoke_runs_without_flag(self):
+        run = self.root / "run-refuse"
+        train.main(["--arm", "regression", "--data", str(self.data), "--base-predictions", str(self.base),
+                    "--output", str(run), "--device", "cpu", "--smoke"])
+        with self.assertRaises(SystemExit):
+            evaluate.main(["--run", str(run), "--split", "test", "--data", str(self.data), "--base-predictions",
+                           str(self.base), "--output", str(self.root / "eval-refuse"), "--device", "cpu"])
+
+
+if __name__ == "__main__":
+    unittest.main()

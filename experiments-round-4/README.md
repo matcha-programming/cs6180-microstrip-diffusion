@@ -1,0 +1,48 @@
+# Round 4: residual learning on top of the frozen 4R U-Net
+
+Status: **implemented and CPU-tested; not yet run on GPU.** The design and its motivation are in [docs/residual-4r-plan.md](../docs/residual-4r-plan.md).
+
+Both arms learn the residual `r = u − u_4R` of the best regression model, the deterministic U-Net from [job 11604740](../results/unet_regression/11604740/), which is used frozen.
+
+| | Arm A: `--arm diffusion` | Arm B: `--arm regression` |
+|---|---|---|
+| Network | `ConditionalUNet(residual=True, base=36)` from `experiments/remaining/models.py`, unchanged. Input: 2 residual planes plus 2 standardized 4R planes. | same |
+| Input planes | noisy standardized residual at a random timestep t | zeros, with t = 0 |
+| Objective | masked epsilon MSE, 1,000 linear steps | masked MSE on the standardized residual |
+| Output | `u_4R + r`, clipped to [-1, 1], with masked pixels set to 0 | same |
+
+**Shared protocol (Round 3):** AdamW with peak LR 1e-4, warmup + cosine down to 1e-6, 220,500 updates (500 epochs), batch 16, FP32, EMA 0.999, gradient clip 1, seed 6180. Normalization statistics come from valid training pixels only. The best EMA checkpoint is selected by generated-field MSE on validation: Arm A on the fixed 128-design panel with DDIM-50 every 20 epochs, Arm B on all validation designs every epoch. Arm A then picks DDIM-20 or DDIM-50 on full validation. Test splits are never loaded during training.
+
+**Reused unchanged:** Round 2 `FieldData`, `validation_rows`, keyed `initial_noise` and `masked_epsilon_objective`; the Round 3 `Schedule`; the legacy `ConditionalUNet`, `schedule` and `ddim_update`; and `experiments/pca_gp/metric_utils.py`. No frozen file is modified.
+
+## Files
+
+- `common.py`: data wrapper adding `u_4R`, the residual transform, the residual DDIM sampler, deterministic prediction and field scoring.
+- `base_predictions.py`: writes `u_4R` for all 9,789 designs to HDF5. It reproduces the published 4R test and extrapolation relative L2 to within 1e-4 and stops if it cannot.
+- `train.py`: trains either arm, with per-epoch recovery via `--resume`.
+- `evaluate.py`: scores one held-out split for the selected checkpoint, the frozen 4R base, and a zero residual (which must equal 4R). For Arm A it scores K = 8 draws, nested 1/3/8-draw ensembles, and unbiased per-pixel sample variance.
+- `run.sbatch`: Slurm wrapper for all stages.
+- `test_residual.py`: CPU tests and a smoke run of both arms on a synthetic fixture.
+
+## Run on Explorer
+
+From this directory, with a CUDA environment and an output root on scratch:
+
+```sh
+export MICROSTRIP_PYTHON=/path/to/env/bin/python RESIDUAL_ROOT=/scratch/$USER/round4
+sbatch --time=00:30:00 run.sbatch base                    # u_4R for all designs, plus the 4R reproduction check
+sbatch run.sbatch train diffusion                         # Arm A, about 3.5 h on a V100
+sbatch run.sbatch train regression                        # Arm B
+sbatch --time=02:00:00 run.sbatch evaluate diffusion test
+sbatch --time=02:00:00 run.sbatch evaluate diffusion test_extrap
+sbatch --time=00:30:00 run.sbatch evaluate regression test
+sbatch --time=00:30:00 run.sbatch evaluate regression test_extrap
+```
+
+The dataset defaults to the post-2026-11-25 location `/courses/CS6180.202710/shared/final_proj_emfield/em2d_task.h5`. Override it with `MICROSTRIP_DATA`. To resume an interrupted training job, submit the same command with `RESIDUAL_RESUME=1` exported. Training resumes at the next full epoch.
+
+## Local tests
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python -m unittest -v test_residual
+```

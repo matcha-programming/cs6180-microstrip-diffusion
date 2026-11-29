@@ -38,11 +38,15 @@ Reports include per-design metrics, configurations, source hashes, learning curv
 - [Experiment 2: plain DeepONet](experiments/deeponet_plain/) · [Continuation to a plateau](experiments/deeponet_plateau/)
 - [Experiments 3–6: Fourier features and diffusion](experiments/remaining/)
 - [Experiment 4R and matched DDPM](experiments/unet_regression/)
+- [Round 4: residual learning on top of 4R](experiments-round-4/) (implemented; GPU runs pending)
+
+The course moved the shared dataset on 2026-11-25. It is now at `/courses/CS6180.202710/shared/final_proj_emfield/em2d_task.h5`, with the same file and the same SHA-256. The scripts above still name the old `final_proj/` path, so pass the new path with `--data`. See [Dataset and cluster setup](docs/data-and-hpc.md#dataset-location-changed-on-2026-11-25) for details.
 
 ## Documentation
 
 - [Course project brief](reference/project-proposal.pdf) · [Text version](reference/project-proposal.txt)
 - [Experiment plan](docs/project-plan.md)
 - [Dataset and cluster setup](docs/data-and-hpc.md)
+- [Validation pipeline audit (2026-11-29)](docs/validation-audit-20261129.md)
 - [References and reading guide](reference/README.md)
 - [Project context](docs/source-notes.md)

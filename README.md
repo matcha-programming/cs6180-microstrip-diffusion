@@ -27,8 +27,37 @@ Among the earlier results (Experiments 1–6), the deterministic U-Net has the l
 
 These are single-training-seed, budgeted results. The paired diffusion model reached its two-hour training limit, while 4R stopped early. The comparison does not establish that longer or differently tuned diffusion training cannot improve performance. PCA/GP timing used a CPU; the original diffusion runs used a V100. Only the 4R pair provides a comparison with the same backbone, position inputs, initial weights, and GPU.
 
+## Quick start
+
+**Data.** The single input file is the course dataset `em2d_task.h5`, which holds 9,789 designs and the fixed splits (628,631,589 bytes; SHA-256 `7670297247077ee223a572b724e45236a6970a1f38da02f9a96e074ca0215af2`). On Explorer it is at `/courses/CS6180.202710/shared/final_proj_emfield/em2d_task.h5`. A copy is attached to this repository's [data-v1 release](https://github.com/matcha-programming/cs6180-microstrip-diffusion/releases/tag/data-v1). See [Dataset and cluster setup](docs/data-and-hpc.md).
+
+**Install.** Use Python 3.11:
+
+```sh
+pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cu124
+pip install -r requirements.txt
+```
+
+**Headline result, one command.** This trains and evaluates Round 4 arm B (residual U-Net on frozen 4R, 2.51% test error) on Explorer. It submits a dependent Slurm chain: base predictions, then training (about 3.5 V100 hours), then test and extrapolation evaluation:
+
+```sh
+cd experiments-round-4 && MICROSTRIP_PYTHON=$(which python) RESIDUAL_ROOT=/scratch/$USER/round4 ./reproduce.sh
+```
+
+The scores are written to `$RESIDUAL_ROOT/eval-regression-test/metrics.json`. The committed copy is [results/round4/eval-regression-test/metrics.json](results/round4/eval-regression-test/metrics.json).
+
+**Figures without a GPU.** These are rebuilt from the committed metrics:
+
+```sh
+python results/round4/make_figures.py
+```
+
+**Where each number comes from.** Every row of the results table links to a results folder. Each folder's `metrics.json` holds the reported mean, and its README gives the job ID, hardware, selected checkpoint and source hashes. Round 4 numbers come from `results/round4/eval-*/metrics.json`, and the K-draw fit comes from [make_figures.py](results/round4/make_figures.py).
+
 ## Reports and artifacts
 
+- [Round 4: residual U-Net and residual DDPM on top of 4R, with figures](results/round4/)
+- [Round 3: confirmation runs at training seeds 6181/6182](results/round3/confirm-12143806/)
 - [Round 3: completed schedule comparison and frozen confirmation plan](results/round3/11802771/)
 - [Original Fourier, direct diffusion, DDIM, and residual experiments](results/remaining/11603443/)
 - [4R and its matched diffusion control](results/unet_regression/11604740/)

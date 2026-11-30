@@ -13,6 +13,17 @@ Both arms learn the residual `r = u − u_4R` of the best regression model, the 
 
 **Shared protocol (Round 3):** AdamW with peak LR 1e-4, warmup + cosine down to 1e-6, 220,500 updates (500 epochs), batch 16, FP32, EMA 0.999, gradient clip 1, seed 6180. Normalization statistics come from valid training pixels only. The best EMA checkpoint is selected by generated-field MSE on validation: Arm A on the fixed 128-design panel with DDIM-50 every 20 epochs, Arm B on all validation designs every epoch. Arm A then picks DDIM-20 or DDIM-50 on full validation. Test splits are never loaded during training.
 
+### Follow-up arms and ablations (added 2026-11-30)
+
+| Option | What it tests |
+|---|---|
+| `--arm flow` (arm C) | Residual flow matching (rectified flow) with the same network, condition and protocol as arm A. It interpolates linearly `x_t = (1 − t)·noise + t·r` with t ~ U(0, 1), predicts the velocity `r − noise`, and samples with Euler steps. The step count (20 or 50) is chosen on validation. This checks whether the arm A result is specific to DDPM. |
+| `--arm single` | A single position U-Net trained the 4R way (zero field planes, t = 0, the 4R backbone), with no base model, under the same 220,500-update cosine protocol. It separates "residual learning helps" from "this training protocol helps". With `RESIDUAL_BASE_WIDTH=52` in `run.sbatch` it roughly matches the combined parameter count of 4R plus arm B. |
+| `evaluate.py --sampler recompute-eps` | Arm A, sampler only: re-derive the noise estimate from the clipped clean field at every DDIM step. |
+| `evaluate.py --steps N` | Generative arms: evaluate with N sampler steps (for example DDIM-100) instead of the validated count. The run is recorded as an ablation. |
+
+Generative arms (`diffusion`, `flow`) are evaluated with K = 8 draws and nested ensembles. Deterministic arms (`regression`, `single`) give one prediction.
+
 **Reused unchanged:** Round 2 `FieldData`, `validation_rows`, keyed `initial_noise` and `masked_epsilon_objective`; the Round 3 `Schedule`; the legacy `ConditionalUNet`, `schedule` and `ddim_update`; and `experiments/pca_gp/metric_utils.py`. No frozen file is modified.
 
 ## Files
@@ -22,7 +33,8 @@ Both arms learn the residual `r = u − u_4R` of the best regression model, the 
 - `train.py`: trains either arm, with per-epoch recovery via `--resume`.
 - `evaluate.py`: scores one held-out split for the selected checkpoint, the frozen 4R base, and a zero residual (which must equal 4R). For Arm A it scores K = 8 draws, nested 1/3/8-draw ensembles, and unbiased per-pixel sample variance.
 - `run.sbatch`: Slurm wrapper for all stages.
-- `test_residual.py`: CPU tests and a smoke run of both arms on a synthetic fixture.
+- `test_residual.py`: CPU tests and smoke runs of all four arms and both ablation options on a synthetic fixture.
+- `reproduce.sh`: one-command Slurm chain for the headline result (arm B).
 
 ## Run on Explorer
 

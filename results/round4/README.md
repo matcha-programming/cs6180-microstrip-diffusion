@@ -78,6 +78,13 @@ Arm B overfits early. Validation field MSE is lowest at epoch 21 and rises to 3.
 - **Timing excludes the 4R forward pass.** 4R took 10 ms per design on a P100 in job 11604740, so both arms need one 4R pass per new design.
 - **Not run:** the sampler variant that recomputes the noise estimate after clipping ([validation audit](../../docs/validation-audit-20261129.md), item 5).
 
+## Figures
+
+Rebuild both figures from the committed metrics with `python results/round4/make_figures.py`.
+
+- [figures/ensemble_mse_vs_inverse_k.png](figures/ensemble_mse_vs_inverse_k.png): arm A's K-draw MSE against 1/K, with the `a + b/K` fit, arm B and 4R. One panel each for test and extrapolation.
+- [figures/accuracy_vs_cost.png](figures/accuracy_vs_cost.png): test relative L2 against time per prediction for every reported model. Hardware differs between points, as noted on the figure.
+
 ## Files
 
 - `base-4r-predictions.json`: the base reproduction check and residual statistics. The 642 MB HDF5 of predictions stays on Explorer at `/scratch/lyu.haor/round4/`.

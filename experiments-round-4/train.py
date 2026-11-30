@@ -2,8 +2,10 @@
 
 --arm diffusion   Arm A: conditional DDPM on r = u − u_4R (Experiment 6 architecture, 4R base).
 --arm regression  Arm B: the same network, zero noisy planes and t = 0, predicting r directly.
+--arm flow        Arm C: residual flow matching (rectified flow) with the same network and condition.
+--arm single      Control: one position U-Net trained the 4R way (no base model) under this protocol.
 
-Both arms share the Round 3 optimizer protocol and select their best EMA checkpoint by
+All arms share the Round 3 optimizer protocol and select their best EMA checkpoint by
 generated-field MSE on validation. Test splits are never loaded here.
 """
 from __future__ import annotations
@@ -20,8 +22,10 @@ import numpy as np
 import torch
 
 from common import (DEFAULT_DATA, NAMES, Residual, ResidualData, Schedule, ScheduleSpec, dump, field_scores, legacy,
-                    masked_epsilon_objective, predict_regression, provenance, sample_residual, save_checkpoint, setup,
-                    sha, sync, tensors, validation_rows)
+                    make_model, masked_epsilon_objective, predict_regression, predict_single, provenance, sample_flow,
+                    sample_residual, save_checkpoint, setup, sha, sync, tensors, validation_rows)
+
+GENERATIVE = ("diffusion", "flow")
 
 
 @torch.inference_mode()
@@ -46,7 +50,7 @@ def noise_validation(model, data, transform, alpha, device, batch_size):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--arm", choices=["diffusion", "regression"], required=True)
+    parser.add_argument("--arm", choices=["diffusion", "regression", "flow", "single"], required=True)
     parser.add_argument("--data", default=DEFAULT_DATA)
     parser.add_argument("--base-predictions", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
@@ -60,8 +64,8 @@ def main(argv=None):
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--base", type=int, default=36)
     parser.add_argument("--seed", type=int, default=6180)
-    parser.add_argument("--field-interval", type=int, default=20, help="Diffusion arm only; regression validates every epoch")
-    parser.add_argument("--validation-count", type=int, default=128, help="Diffusion field-selection panel size")
+    parser.add_argument("--field-interval", type=int, default=20, help="Generative arms only; deterministic arms validate every epoch")
+    parser.add_argument("--validation-count", type=int, default=128, help="Generative field-selection panel size")
     parser.add_argument("--field-steps", type=int, default=50)
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cuda")
     parser.add_argument("--smoke", action="store_true")
@@ -84,13 +88,14 @@ def main(argv=None):
     field_mean, field_std = data.statistics("field")
     residual_mean, residual_std = data.statistics("residual")
     transform = Residual(*tensors(field_mean, field_std, device), *tensors(residual_mean, residual_std, device))
-    panel = validation_rows(data, args.validation_count) if args.arm == "diffusion" else data.splits["val"]
+    panel = validation_rows(data, args.validation_count) if args.arm in GENERATIVE else data.splits["val"]
     steps_per_epoch = math.ceil(len(data.splits["train"]) / args.batch_size)
     max_updates = steps_per_epoch * args.epochs
     warmup = 0 if args.schedule == "constant" else min(args.warmup_epochs * steps_per_epoch, max_updates - 2)
     scheduler = Schedule(ScheduleSpec(args.schedule, max_updates, warmup, args.lr, args.min_lr))
 
-    model = legacy.ConditionalUNet(residual=True, base=args.base).to(device)
+    model = (make_model("paired", args.base) if args.arm == "single"
+             else legacy.ConditionalUNet(residual=True, base=args.base)).to(device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0)
     alpha = legacy.schedule(device)
@@ -103,12 +108,16 @@ def main(argv=None):
         "normalization_fit": "valid training pixels only", "base_predictions_sha256": sha(args.base_predictions),
         "base_checkpoint_sha256": data.base_attrs["checkpoint_sha256"], "data_sha256": sha(args.data),
         "split_hashes": data.fields.split_hashes(), "selection_rows": [int(r) for r in panel],
-        "network": "experiments/remaining/models.py ConditionalUNet(residual=True): input = 2 residual planes + 2 standardized 4R planes",
-        "objective": ("masked epsilon MSE on the standardized residual, 1,000 linear steps" if args.arm == "diffusion"
-                      else "masked MSE on the standardized residual; zero noisy planes, t = 0"),
+        "network": ("experiments-round-2/support.py PositionUNet (the 4R backbone): 2 zero field planes + 2 fixed position planes"
+                    if args.arm == "single" else
+                    "experiments/remaining/models.py ConditionalUNet(residual=True): input = 2 residual planes + 2 standardized 4R planes"),
+        "objective": {"diffusion": "masked epsilon MSE on the standardized residual, 1,000 linear steps",
+                      "regression": "masked MSE on the standardized residual; zero noisy planes, t = 0",
+                      "flow": "masked velocity MSE, rectified flow x_t = (1-t) noise + t residual, t ~ U(0,1), time input t*999",
+                      "single": "masked MSE on the standardized field; zero field planes, t = 0; base model unused"}[args.arm],
         "precision": "float32", "ema_decay": .999, "gradient_clip": 1.0,
-        "selection": ("global masked field MSE, fixed validation panel, DDIM eta=0, draw seed 6180, every field-interval epochs"
-                      if args.arm == "diffusion" else "global masked field MSE on all validation designs, every epoch"),
+        "selection": ("global masked field MSE, fixed validation panel, draw seed 6180, field-steps sampler steps, every field-interval epochs"
+                      if args.arm in GENERATIVE else "global masked field MSE on all validation designs, every epoch"),
         **provenance(device)})
     if args.smoke:
         config["smoke_note"] = "CPU fixture run; not a result"
@@ -132,10 +141,15 @@ def main(argv=None):
         config["resumed_from_epoch"] = last["epoch"]
     dump(args.output / "config.json", config)
 
-    def predictor(net):
+    def predictor(net, steps=None):
+        steps = steps or args.field_steps
         if args.arm == "diffusion":
             return lambda batch, ids, seed: sample_residual(net, batch, ids, 6180 if seed is None else seed,
-                                                            transform, alpha, args.field_steps)
+                                                            transform, alpha, steps)
+        if args.arm == "flow":
+            return lambda batch, ids, seed: sample_flow(net, batch, ids, 6180 if seed is None else seed, transform, steps)
+        if args.arm == "single":
+            return lambda batch, ids, seed: predict_single(net, batch, transform.field_mean, transform.field_std)
         return lambda batch, ids, seed: predict_regression(net, batch, transform)
 
     def weights(at_epoch):
@@ -161,7 +175,20 @@ def main(argv=None):
                 batch = data.batch(order[start:start + args.batch_size], device)
                 target = transform.target(batch)
                 condition = transform.condition(batch)
-                if args.arm == "diffusion":
+                if args.arm == "single":
+                    valid = (~batch["mask"])[:, None]
+                    target = ((batch["u"] - transform.field_mean) / transform.field_std) * valid
+                    zeros = torch.zeros_like(target)
+                    t = torch.zeros(len(target), device=device, dtype=torch.long)
+                    loss, _, _ = masked_epsilon_objective(model(zeros, t, batch["x"]), target, batch["mask"], alpha[t])
+                elif args.arm == "flow":
+                    valid = (~batch["mask"])[:, None]
+                    noise = torch.randn_like(target) * valid
+                    tf = torch.rand(len(target), device=device)
+                    x_t = ((1 - tf)[:, None, None, None] * noise + tf[:, None, None, None] * target) * valid
+                    loss, _, _ = masked_epsilon_objective(model(x_t, tf * 999, batch["x"], condition), target - noise,
+                                                          batch["mask"], alpha[torch.zeros_like(tf, dtype=torch.long)])
+                elif args.arm == "diffusion":
                     valid = (~batch["mask"])[:, None]
                     t = torch.randint(1000, (len(target),), device=device)
                     noise = torch.randn_like(target) * valid
@@ -193,7 +220,7 @@ def main(argv=None):
                 if row["validation_noise_mse"] < best_noise:
                     best_noise = row["validation_noise_mse"]
                     save_checkpoint(args.output / "best-noise.pt", weights(epoch))
-            if args.arm == "regression" or epoch % args.field_interval == 0 or scheduler.completed >= max_updates:
+            if args.arm not in GENERATIVE or epoch % args.field_interval == 0 or scheduler.completed >= max_updates:
                 row["field"] = field_scores(predictor(ema), data, panel, device, args.batch_size)
                 if row["field"]["masked_mse_global"] < best_field:
                     best_field = row["field"]["masked_mse_global"]
@@ -221,13 +248,11 @@ def main(argv=None):
             continue
         chosen = torch.load(path, map_location="cpu", weights_only=False)
         ema.load_state_dict(chosen["model"])
-        if args.arm == "diffusion":
+        if args.arm in GENERATIVE:
             step_list = (2, 3) if args.smoke else (20, 50)
             seeds = (6180,) if args.smoke else (6180, 6181, 6182)
-            scores = {}
-            for steps in step_list:
-                predict = lambda batch, ids, seed, s=steps: sample_residual(ema, batch, ids, seed, transform, alpha, s)
-                scores[str(steps)] = field_scores(predict, data, data.splits["val"], device, args.batch_size, seeds)
+            scores = {str(s): field_scores(predictor(ema, s), data, data.splits["val"], device, args.batch_size, seeds)
+                      for s in step_list}
         else:
             scores = {"deterministic": field_scores(predictor(ema), data, data.splits["val"], device, args.batch_size)}
         validation["checkpoints"][name] = {"epoch": chosen["epoch"], "sha256": sha(path), "scores": scores}

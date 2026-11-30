@@ -100,6 +100,78 @@ class ResidualTests(unittest.TestCase):
                 self.assertEqual(sorted(metrics["ensembles"]), ["1", "3"])
                 self.assertIn("mean_valid_pixel_sample_variance", metrics["ensembles"]["3"])
 
+    def test_recompute_eps_sampler_is_deterministic_masked_and_bounded(self):
+        data = ResidualData(self.data, self.base)
+        transform = Residual(*tensors(*data.statistics("field"), "cpu"), *tensors(*data.statistics("residual"), "cpu"))
+        model = legacy.ConditionalUNet(residual=True, base=8)
+        batch = data.batch(data.splits["val"], "cpu")
+        ids = data.sample_ids[data.splits["val"]]
+        alpha = legacy.schedule("cpu")
+        a = sample_residual(model, batch, ids, 6180, transform, alpha, 3, "recompute-eps")
+        b = sample_residual(model, batch, ids, 6180, transform, alpha, 3, "recompute-eps")
+        original = sample_residual(model, batch, ids, 6180, transform, alpha, 3)
+        self.assertTrue(torch.equal(a, b))
+        self.assertTrue(torch.isfinite(a).all() and float(a.abs().max()) <= 1 + 1e-6)
+        self.assertTrue((a.masked_select(batch["mask"][:, None].expand_as(a)) == 0).all())
+        self.assertFalse(torch.equal(a, original))  # clipping is active for an untrained model
+        with self.assertRaises(ValueError):
+            sample_residual(model, batch, ids, 6180, transform, alpha, 3, "unknown")
+
+    def test_sampler_ablation_end_to_end_and_regression_refusal(self):
+        run = self.root / "run-sampler"
+        train.main(["--arm", "diffusion", "--data", str(self.data), "--base-predictions", str(self.base),
+                    "--output", str(run), "--device", "cpu", "--smoke"])
+        out = self.root / "eval-sampler"
+        evaluate.main(["--run", str(run), "--split", "test", "--data", str(self.data), "--base-predictions",
+                       str(self.base), "--draws", "3", "--output", str(out), "--device", "cpu", "--allow-smoke",
+                       "--sampler", "recompute-eps"])
+        self.assertEqual(json.loads((out / "metrics.json").read_text())["sampler"], "recompute-eps")
+        reg = self.root / "run-sampler-reg"
+        train.main(["--arm", "regression", "--data", str(self.data), "--base-predictions", str(self.base),
+                    "--output", str(reg), "--device", "cpu", "--smoke"])
+        with self.assertRaises(SystemExit):
+            evaluate.main(["--run", str(reg), "--split", "test", "--data", str(self.data), "--base-predictions",
+                           str(self.base), "--output", str(self.root / "eval-sampler-reg"), "--device", "cpu",
+                           "--allow-smoke", "--sampler", "recompute-eps"])
+
+    def test_flow_and_single_arms_train_and_evaluate(self):
+        for arm in ("flow", "single"):
+            run = self.root / f"run-{arm}"
+            train.main(["--arm", arm, "--data", str(self.data), "--base-predictions", str(self.base),
+                        "--output", str(run), "--device", "cpu", "--smoke"])
+            config = json.loads((run / "config.json").read_text())
+            self.assertEqual(config["arm"], arm)
+            validation = json.loads((run / "validation.json").read_text())
+            scores = validation["checkpoints"]["best-field"]["scores"]
+            self.assertEqual(sorted(scores), ["2", "3"] if arm == "flow" else ["deterministic"])
+            out = self.root / f"eval-{arm}"
+            evaluate.main(["--run", str(run), "--split", "test", "--data", str(self.data), "--base-predictions",
+                           str(self.base), "--draws", "3", "--output", str(out), "--device", "cpu", "--allow-smoke"])
+            metrics = json.loads((out / "metrics.json").read_text())
+            self.assertTrue(np.isfinite(metrics["single_draw_mean"]["relative_l2"]))
+            self.assertEqual("ensembles" in metrics, arm == "flow")
+        # The single-network control has 4R's backbone and parameter count at the same width.
+        self.assertEqual(json.loads((self.root / "run-single/config.json").read_text())["parameters"],
+                         sum(p.numel() for p in make_model("paired", 8).parameters()))
+
+    def test_steps_override_is_recorded_and_restricted(self):
+        run = self.root / "run-steps"
+        train.main(["--arm", "diffusion", "--data", str(self.data), "--base-predictions", str(self.base),
+                    "--output", str(run), "--device", "cpu", "--smoke"])
+        out = self.root / "eval-steps"
+        evaluate.main(["--run", str(run), "--split", "test", "--data", str(self.data), "--base-predictions",
+                       str(self.base), "--draws", "3", "--output", str(out), "--device", "cpu", "--allow-smoke",
+                       "--steps", "4"])
+        metrics = json.loads((out / "metrics.json").read_text())
+        self.assertEqual((metrics["sampler_steps"], metrics["steps_source"]), (4, "override (ablation)"))
+        reg = self.root / "run-steps-reg"
+        train.main(["--arm", "regression", "--data", str(self.data), "--base-predictions", str(self.base),
+                    "--output", str(reg), "--device", "cpu", "--smoke"])
+        with self.assertRaises(SystemExit):
+            evaluate.main(["--run", str(reg), "--split", "test", "--data", str(self.data), "--base-predictions",
+                           str(self.base), "--output", str(self.root / "eval-steps-reg"), "--device", "cpu",
+                           "--allow-smoke", "--steps", "4"])
+
     def test_evaluate_refuses_smoke_runs_without_flag(self):
         run = self.root / "run-refuse"
         train.main(["--arm", "regression", "--data", str(self.data), "--base-predictions", str(self.base),

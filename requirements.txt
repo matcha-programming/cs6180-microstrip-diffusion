@@ -1,0 +1,10 @@
+# Environment used for Round 3 confirmation and Round 4 (Python 3.11, Explorer V100/P100).
+# Install torch from the CUDA 12.4 wheel index:
+#   pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cu124
+#   pip install -r requirements.txt
+torch==2.5.1
+numpy==2.2.6
+scipy==1.17.1
+h5py==3.16.0
+scikit-learn==1.9.1
+matplotlib==3.11.2

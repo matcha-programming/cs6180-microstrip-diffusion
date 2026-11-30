@@ -136,13 +136,21 @@ class Residual:
         return field.masked_fill(batch["mask"][:, None], 0)
 
 
+SAMPLERS = ("original", "recompute-eps")
+
+
 @torch.inference_mode()
-def sample_residual(model, batch, sample_ids, seed, transform, alpha, steps):
+def sample_residual(model, batch, sample_ids, seed, transform, alpha, steps, sampler="original"):
     """Deterministic DDIM (eta = 0) on the standardized residual, keyed by sample ID and seed.
 
-    Same sampler as the frozen direct-diffusion code: masked pixels are reset to zero after
-    every step, and the clean estimate is clipped so that base + residual stays in [-1, 1].
+    "original" is the frozen direct-diffusion sampler: masked pixels are reset to zero after
+    every step, and the clean estimate is clipped so that base + residual stays in [-1, 1], but
+    the next step reuses the network's unclipped noise estimate. "recompute-eps" is an
+    evaluation-only ablation that re-derives the noise estimate from the clipped clean field
+    (docs/validation-audit-20261129.md, item 5). Training is unaffected.
     """
+    if sampler not in SAMPLERS:
+        raise ValueError(f"Unknown sampler: {sampler}")
     model.eval()
     valid = (~batch["mask"])[:, None]
     condition = transform.condition(batch)
@@ -159,8 +167,43 @@ def sample_residual(model, batch, sample_ids, seed, transform, alpha, steps):
         t = torch.full((len(noisy),), int(timestep), device=noisy.device, dtype=torch.long)
         epsilon = model(noisy, t, batch["x"], condition)
         previous = alpha[int(grid[i + 1])] if i + 1 < steps else alpha.new_tensor(1.)
-        noisy = legacy.ddim_update(noisy, epsilon, alpha[int(timestep)], previous, batch["mask"], bounded_clean)
+        current = alpha[int(timestep)]
+        if sampler == "original":
+            noisy = legacy.ddim_update(noisy, epsilon, current, previous, batch["mask"], bounded_clean)
+        else:
+            clean = bounded_clean((noisy - (1 - current).sqrt() * epsilon) / current.sqrt())
+            epsilon = (noisy - current.sqrt() * clean) / (1 - current).sqrt()
+            noisy = (previous.sqrt() * clean + (1 - previous).sqrt() * epsilon).masked_fill(batch["mask"][:, None], 0)
     return transform.field(noisy, batch, clamp=False)
+
+
+@torch.inference_mode()
+def sample_flow(model, batch, sample_ids, seed, transform, steps):
+    """Residual flow matching: Euler integration of the learned velocity from noise (t=0) to data (t=1).
+
+    Same keyed initial noise and mask handling as the DDPM sampler. The network's sinusoidal time
+    embedding receives t * 999 so that its scale matches the DDPM timesteps it was designed for.
+    """
+    model.eval()
+    if steps < 1:
+        raise ValueError("Flow sampling needs at least one Euler step")
+    valid = (~batch["mask"])[:, None]
+    condition = transform.condition(batch)
+    x = initial_noise(sample_ids, seed, batch["x"].device) * valid
+    for i in range(steps):
+        t = torch.full((len(x),), i / steps, device=x.device)
+        x = (x + model(x, t * 999, batch["x"], condition) / steps) * valid
+    return transform.field(x, batch)
+
+
+@torch.inference_mode()
+def predict_single(model, batch, field_mean, field_std):
+    """Single-network control: the 4R recipe (position U-Net, zero field planes, t = 0), no base model."""
+    model.eval()
+    zeros = torch.zeros_like(batch["base"])
+    t = torch.zeros(len(zeros), device=zeros.device, dtype=torch.long)
+    field = (model(zeros, t, batch["x"]) * field_std + field_mean).clamp(-1, 1)
+    return field.masked_fill(batch["mask"][:, None], 0)
 
 
 @torch.inference_mode()

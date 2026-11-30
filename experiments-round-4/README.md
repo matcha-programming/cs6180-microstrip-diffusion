@@ -1,6 +1,6 @@
 # Round 4: residual learning on top of the frozen 4R U-Net
 
-Status: **implemented and CPU-tested; not yet run on GPU.** The design and its motivation are in [docs/residual-4r-plan.md](../docs/residual-4r-plan.md).
+Status: **run on Explorer; results in [results/round4/](../results/round4/).** The design and its motivation are in [docs/residual-4r-plan.md](../docs/residual-4r-plan.md).
 
 Both arms learn the residual `r = u − u_4R` of the best regression model, the deterministic U-Net from [job 11604740](../results/unet_regression/11604740/), which is used frozen.
 

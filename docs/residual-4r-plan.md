@@ -1,6 +1,6 @@
 # Round 4 plan: residual diffusion on top of the 4R U-Net
 
-Status: **implemented in [experiments-round-4/](../experiments-round-4/) and CPU-tested; not yet run on GPU.** Date: 2026-11-29.
+Status: **implemented in [experiments-round-4/](../experiments-round-4/) and run; results in [results/round4/](../results/round4/).** Date: 2026-11-29.
 
 ## Motivation
 

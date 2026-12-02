@@ -6,7 +6,7 @@ Given four design parameters, each model predicts a two-channel, peak-normalized
 
 ## Results
 
-All five schedules in the [Round 3 learning-rate screen](results/round3/11802771/) completed 220,500 updates. Warmup + cosine had the lowest screening validation MSE (5.747883e-5, with 4.874% relative L2) and was selected for comparison with constant in the frozen confirmation plan. The table below reports mean per-design relative L2 over valid pixels on the held-out splits. Diffusion entries average single-draw errors for seeds 6180–6182. Three-draw ensembles and their extra cost are reported separately.
+All five schedules in the [Round 3 learning-rate screen](results/round3/11802771/) completed 220,500 updates. Warmup + cosine had the lowest screening validation MSE (5.747883e-5, with 4.874% relative L2) and was selected for comparison with constant in the frozen confirmation plan. Over three training seeds, `choose.py confirm` [kept warmup + cosine with DDIM-20](results/round3/final-12311626/), but its validation MSE is only about 1% below constant, less than the seed-to-seed spread. The table below reports mean per-design relative L2 over valid pixels on the held-out splits. Diffusion entries average single-draw errors for seeds 6180–6182. Three-draw ensembles and their extra cost are reported separately.
 
 | Experiment | Model | Test error | Extrapolation error | Results |
 |---|---|---:|---:|---|
@@ -18,6 +18,7 @@ All five schedules in the [Round 3 learning-rate screen](results/round3/11802771
 | 4R | Deterministic U-Net | 2.87% | 1.15% | [11604740](results/unet_regression/11604740/) |
 | 4, matched to 4R | Position-conditioned DDPM, DDIM-50 | 7.56% | 5.81% | [11604740](results/unet_regression/11604740/) |
 | 6 | Residual DDPM, DDIM-50 | 7.99% | 6.50% | [11603443](results/remaining/11603443/) |
+| Round 3, confirmed | Direct DDPM, warmup + cosine, DDIM-20 (single-draw average; 3-draw ensemble; 3 seeds) | 4.83% (4.15%) | 2.54% (2.19%) | [12311626](results/round3/final-12311626/) |
 | Round 4, arm B | Residual U-Net on frozen 4R (3 seeds) | **2.52%** | 0.71% | [round4](results/round4/) |
 | Round 4, control | Single U-Net, Round 3 training protocol, no base (3 seeds) | 2.54% | 0.69% | [round4](results/round4/) |
 | Round 4, arm A | Residual DDPM on frozen 4R, DDIM-20 (one draw; mean of 8 draws; 3 seeds) | 3.28% (2.62%) | 0.83% (0.64%) | [round4](results/round4/) |
@@ -67,6 +68,7 @@ python results/round4/make_figures.py
 ## Reports and artifacts
 
 - [Round 4: residual U-Net, DDPM and flow matching on top of 4R, plus a single U-Net control, three seeds each, with figures](results/round4/)
+- [Round 3: confirmed selection and held-out evaluation, three training seeds](results/round3/final-12311626/)
 - [Round 3: confirmation runs at training seeds 6181/6182](results/round3/confirm-12143806/)
 - [Round 3: completed schedule comparison and frozen confirmation plan](results/round3/11802771/)
 - [Original Fourier, direct diffusion, DDIM, and residual experiments](results/remaining/11603443/)

@@ -1,6 +1,6 @@
 # Round 3 confirmation runs (training seeds 6181 and 6182)
 
-Status: **training complete; formal selection pending.** These are the four runs listed in the [frozen confirmation plan](../11802771/confirmation-plan.json): constant and warmup + cosine, each at training seeds 6181 and 6182. The seed-6180 screening runs of both schedules are still needed to run `choose.py confirm`. The three-seed summary below was computed by hand from the validation files. It is not the official `choose.py` output.
+Status: **complete.** These are the four runs listed in the [frozen confirmation plan](../11802771/confirmation-plan.json): constant and warmup + cosine, each at training seeds 6181 and 6182. The formal selection and held-out evaluation, which combine these runs with the seed-6180 screening runs, are in [final-12311626](../final-12311626/). `choose.py confirm` selected warmup + cosine with DDIM-20. The three-seed summary below was computed by hand from the validation files before that selection. It agrees with the official `choose.py` output.
 
 ## Runs
 
@@ -15,7 +15,7 @@ Slurm array job **12143806** ran on a Tesla V100-SXM2-32GB (node `d1004`), FP32,
 
 All scores are on the full 881-design validation split. Each is the mean of three single draws (sampling seeds 6180–6182). MSE is the global masked MSE used for selection. Full hashes and per-step metrics are in each run's `validation.json`.
 
-## Three-seed summary (preliminary)
+## Three-seed summary
 
 This summary adds the seed-6180 screening results recorded in the [confirmation plan](../11802771/confirmation-plan.json). Values are mean ± sample standard deviation across the three training seeds.
 
@@ -48,8 +48,10 @@ DDIM-20 beats DDIM-50 for all six runs.
 
 Checkpoints (`best-field.pt`, `best-noise.pt`, `last.pt`) are not in Git. They are on Explorer at `/scratch/lyu.haor/round3/confirm/` and backed up to `/courses/CS6180.202710/students/lyu.haor/round3-confirm-checkpoints/`.
 
-## Remaining steps
+## Follow-up
 
-1. Obtain the seed-6180 screening run directories for constant and warmup + cosine, each with `config.json`, `validation.json` and `best-field.pt`.
-2. Run `choose.py confirm` with all six runs, from the 71d47b1 worktree.
-3. Evaluate the selected schedule's three models once on `test` and `test_extrap` with `evaluate.py`, passing the new `--data` path.
+All three steps that were pending here are done; see [final-12311626](../final-12311626/).
+
+- **Screening runs.** The seed-6180 screening runs were copied from the original screening output, and their hashes were verified.
+- **Selection.** `choose.py confirm` ran with all six runs, from the 71d47b1 source.
+- **Evaluation.** The three warmup + cosine models were evaluated once on `test` and `test_extrap`.

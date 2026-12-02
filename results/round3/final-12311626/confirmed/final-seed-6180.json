@@ -1,0 +1,23 @@
+{
+  "round": 3,
+  "selection_split": "val",
+  "smoke_test_only": false,
+  "data_sha256": "7670297247077ee223a572b724e45236a6970a1f38da02f9a96e074ca0215af2",
+  "split_hashes": {
+    "train": "bbfcb30ec079e64d2a1c28a6117a923e7b19ba748a284b9615f98b2d7cb79dec",
+    "val": "3eb7d13970aa039b8d2f4d0301e0f757aa9e7ab3123f573c77d7b404551b8aa9",
+    "test": "0e5366614d373d06b867f9d44cf12b26c96edd1aa424efb34f181dbadb4a6bae",
+    "test_extrap": "f01ca59624cc3861f3d5ccc193a7ec94ea2e6ecba92c6f3525caeacebcd0a408"
+  },
+  "checkpoint": "/courses/CS6180.202710/students/chen.chang2/round3-screen-6180/R3-S2-warmup-cosine-seed6180/best-field.pt",
+  "checkpoint_sha256": "20cf28fcba91cec7626793139e2342c92326523ec491d992393af53cf4ad2430",
+  "steps": 20,
+  "report_sizes": [
+    1,
+    3
+  ],
+  "seed_start": 6180,
+  "training_seed": 6180,
+  "schedule": "warmup-cosine",
+  "confirmed_selection_sha256": "8b04206a17eb08b5de2c2961c036833144409686e0d8f0bedb9bd274f8164332"
+}

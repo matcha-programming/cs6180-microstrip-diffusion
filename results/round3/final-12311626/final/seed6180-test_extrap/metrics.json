@@ -1,0 +1,81 @@
+{
+  "experiment": "R3-final",
+  "smoke_test_only": false,
+  "split": "test_extrap",
+  "checkpoint_sha256": "20cf28fcba91cec7626793139e2342c92326523ec491d992393af53cf4ad2430",
+  "evaluation_wall_seconds": 63.566534051671624,
+  "sizes": {
+    "1": {
+      "ensemble": {
+        "relative_l2": {
+          "mean": 0.02273284603363099,
+          "median": 0.01642785221338272,
+          "std": 0.018871151259440434
+        },
+        "edge_relative_l2": {
+          "mean": 0.023541450650555837,
+          "median": 0.016143977642059326,
+          "std": 0.020832390722545866
+        },
+        "gradient_relative_l2": {
+          "mean": 0.18902254103092178,
+          "median": 0.1823156774044037,
+          "std": 0.06460503241267719
+        },
+        "masked_mse": {
+          "mean": 1.1542866390423948e-05,
+          "median": 2.7180153665540274e-06,
+          "std": 2.2438294160974677e-05
+        },
+        "designs": 979
+      },
+      "single_draw_mean": {
+        "relative_l2": 0.02273284603363099,
+        "edge_relative_l2": 0.023541450650555837,
+        "gradient_relative_l2": 0.18902254103092178,
+        "masked_mse": 1.1542866390423948e-05
+      },
+      "batch_one_single_draw_seconds": 0.15564307048916817,
+      "estimated_serial_ensemble_seconds": 0.15564307048916817,
+      "mean_design_variance": null
+    },
+    "3": {
+      "ensemble": {
+        "relative_l2": {
+          "mean": 0.019726528861632227,
+          "median": 0.013650796376168728,
+          "std": 0.01668316495155309
+        },
+        "edge_relative_l2": {
+          "mean": 0.020420410552735614,
+          "median": 0.013807397335767746,
+          "std": 0.018365683139077982
+        },
+        "gradient_relative_l2": {
+          "mean": 0.17529666719081088,
+          "median": 0.1716517060995102,
+          "std": 0.057263179750723786
+        },
+        "masked_mse": {
+          "mean": 8.896862129843832e-06,
+          "median": 1.8190073660662165e-06,
+          "std": 1.7474676198239603e-05
+        },
+        "designs": 979
+      },
+      "single_draw_mean": {
+        "relative_l2": 0.022973836360928618,
+        "edge_relative_l2": 0.023931878701976193,
+        "gradient_relative_l2": 0.18998244494341812,
+        "masked_mse": 1.1705297073757145e-05
+      },
+      "batch_one_single_draw_seconds": 0.15564307048916817,
+      "estimated_serial_ensemble_seconds": 0.46692921146750455,
+      "mean_design_variance": 4.212652224222313e-06
+    }
+  },
+  "timing_convention": "batch one synchronized DDIM; cached Gaussian input on GPU; excludes noise construction, transfers, scoring and I/O",
+  "schedule": "warmup-cosine",
+  "training_seed": 6180,
+  "round3_selection_sha256": "f8f73aeec921a7e346eaf778373152c15723ac7edf570acf621b40827bce3c87"
+}

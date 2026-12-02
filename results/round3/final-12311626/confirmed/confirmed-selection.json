@@ -1,0 +1,393 @@
+{
+  "round": 3,
+  "selection_split": "val",
+  "protocol": {
+    "base": 36,
+    "backbone": "paired",
+    "batch_size": 16,
+    "learning_rate": 0.0001,
+    "min_lr": 1e-06,
+    "mixed_precision": false,
+    "loss_weighting": "none",
+    "max_updates": 220500,
+    "data_sha256": "7670297247077ee223a572b724e45236a6970a1f38da02f9a96e074ca0215af2",
+    "split_hashes": {
+      "train": "bbfcb30ec079e64d2a1c28a6117a923e7b19ba748a284b9615f98b2d7cb79dec",
+      "val": "3eb7d13970aa039b8d2f4d0301e0f757aa9e7ab3123f573c77d7b404551b8aa9",
+      "test": "0e5366614d373d06b867f9d44cf12b26c96edd1aa424efb34f181dbadb4a6bae",
+      "test_extrap": "f01ca59624cc3861f3d5ccc193a7ec94ea2e6ecba92c6f3525caeacebcd0a408"
+    },
+    "validation_rows": [
+      44,
+      51,
+      166,
+      210,
+      224,
+      294,
+      417,
+      553,
+      583,
+      685,
+      773,
+      824,
+      864,
+      953,
+      1069,
+      1084,
+      1108,
+      1144,
+      1155,
+      1264,
+      1304,
+      1413,
+      1510,
+      1669,
+      1687,
+      1693,
+      1840,
+      2022,
+      2075,
+      2105,
+      2232,
+      2316,
+      2451,
+      2489,
+      2547,
+      2562,
+      2719,
+      2872,
+      2892,
+      2948,
+      2951,
+      2952,
+      2998,
+      3048,
+      3167,
+      3243,
+      3272,
+      3395,
+      3477,
+      3480,
+      3493,
+      3610,
+      3687,
+      3779,
+      3802,
+      3893,
+      4056,
+      4384,
+      4498,
+      4502,
+      4587,
+      4648,
+      4694,
+      4870,
+      4992,
+      5081,
+      5203,
+      5214,
+      5249,
+      5251,
+      5308,
+      5402,
+      5442,
+      5673,
+      5707,
+      5749,
+      5959,
+      6101,
+      6176,
+      6193,
+      6319,
+      6339,
+      6350,
+      6370,
+      6382,
+      6461,
+      6471,
+      6475,
+      6501,
+      6503,
+      6590,
+      6657,
+      6748,
+      6789,
+      6931,
+      7004,
+      7017,
+      7209,
+      7255,
+      7571,
+      7668,
+      7688,
+      7778,
+      7873,
+      8020,
+      8066,
+      8251,
+      8270,
+      8407,
+      8449,
+      8530,
+      8583,
+      8627,
+      8819,
+      8892,
+      8896,
+      8919,
+      8963,
+      9354,
+      9415,
+      9424,
+      9532,
+      9540,
+      9552,
+      9555,
+      9734,
+      9743,
+      9788
+    ],
+    "field_interval": 20,
+    "field_steps": 50,
+    "source_sha256": {
+      "experiments-round-2/draw_study.py": "3ccb32463d0bb6ac90e473e37f420ad5bb53fca86c8013e99f93eef1c3c73b1a",
+      "experiments-round-2/freeze_selection.py": "326ada796521887f07257ba4103779145c4d3c7a39177af9148f6d3848a2c6d8",
+      "experiments-round-2/report.py": "a5a291e87560f44484cc4fc1a3e0c75a795c41ce783c5491b0d64c270f173825",
+      "experiments-round-2/run.py": "9ce62175fd5b4b6630689b2abe265294dd541d79f4506d6a300984531eab3840",
+      "experiments-round-2/support.py": "595183e9f791d42a428ca20a4501e191f9199e11196c7d5efae430757d1c5e3d",
+      "experiments-round-2/test_round2.py": "7cd80e4ce6e8f38aa60cdc6bd9159960e0fb11e18e61b30e7862f00dcb83d95c",
+      "experiments-round-2/train.py": "bc8a5e9a503f2ed499db85e73ddba37a9fe17983664d9cb610b084cfd1d03b5d",
+      "experiments/remaining/models.py": "20f12aa865ea5df055c579c30fd1669486b73f0ac1e31917cb76fb3d755a1172",
+      "experiments/pca_gp/metric_utils.py": "2a01afdadd13a245218d3ceb080001731fd5eb9566c9fbfc71347df0b9dd5bb7",
+      "experiments-round-3/choose.py": "2184b9db996670b1b83699c74a0d17dfa805231de108a55f74ed3a48df119a23",
+      "experiments-round-3/evaluate.py": "7d418174f6eda37279ffece3c716f9433f4938992df25e2cc99874e0353e2696",
+      "experiments-round-3/r3_support.py": "6b40c043e8b5c2e1269ff28e561fee697742b53e111f7b0e4b40f285ecd01515",
+      "experiments-round-3/report.py": "21f52d885caa92d7f6fb9fe4fe64929dc740b3218bc8d785ffb41c95bf960de7",
+      "experiments-round-3/run.py": "2465ac00ea54c09b5ce68d59e03c1148217de2cd3988223389c9afbb8a5c4b5e",
+      "experiments-round-3/schedules.py": "fc995eb8e8545344379fb3a9dad9c7225690a4aa5507a06c4d96625e61c7b825",
+      "experiments-round-3/submit.py": "857350dd0625faadab23962e4845a82722a44bf15fc67e559bd1b6b3420aa79b",
+      "experiments-round-3/test_round3.py": "1d229c9d43a7fa4bed804f13a2423929f4e00357de68793a9296de7ffea596ca",
+      "experiments-round-3/train.py": "29e813d55250667c9a20a6e6c034d16cb76831702d6c4243204c606ab49c81ed",
+      "experiments-round-3/campaign.json": "f54a3014acabd39f34c81005467b7b9290f2a5bb73ed23c0368f0bdc054b809d"
+    },
+    "gpu": "Tesla V100-SXM2-32GB"
+  },
+  "comparison": [
+    {
+      "schedule": "constant",
+      "steps": 20,
+      "validation_field_mse": 6.04024536942184e-05,
+      "per_step": {
+        "20": {
+          "mean": 6.04024536942184e-05,
+          "training_seed_std_ddof1": 1.1712530079193425e-06
+        },
+        "50": {
+          "mean": 6.374314231251785e-05,
+          "training_seed_std_ddof1": 1.1919249906475239e-06
+        }
+      }
+    },
+    {
+      "schedule": "warmup-cosine",
+      "steps": 20,
+      "validation_field_mse": 5.9828130240007436e-05,
+      "per_step": {
+        "20": {
+          "mean": 5.9828130240007436e-05,
+          "training_seed_std_ddof1": 2.145847147825501e-06
+        },
+        "50": {
+          "mean": 6.349036450128114e-05,
+          "training_seed_std_ddof1": 1.915700441696217e-06
+        }
+      }
+    }
+  ],
+  "winner": {
+    "schedule": "warmup-cosine",
+    "steps": 20,
+    "validation_field_mse": 5.9828130240007436e-05,
+    "per_step": {
+      "20": {
+        "mean": 5.9828130240007436e-05,
+        "training_seed_std_ddof1": 2.145847147825501e-06
+      },
+      "50": {
+        "mean": 6.349036450128114e-05,
+        "training_seed_std_ddof1": 1.915700441696217e-06
+      }
+    }
+  },
+  "runs": [
+    {
+      "schedule": "constant",
+      "seed": 6180,
+      "phase": "screen",
+      "run": "/courses/CS6180.202710/students/chen.chang2/round3-screen-6180/R3-S0-constant-seed6180",
+      "checkpoint": "/courses/CS6180.202710/students/chen.chang2/round3-screen-6180/R3-S0-constant-seed6180/best-field.pt",
+      "checkpoint_sha256": "f86acc0af12596ad6fa3b32282e9d0e3d85082a8fc83916212d340b9cd5ab528",
+      "epoch": 460,
+      "steps": {
+        "20": {
+          "relative_l2": 0.05262567923304554,
+          "edge_relative_l2": 0.07079731694893432,
+          "gradient_relative_l2": 0.46710235216752444,
+          "masked_mse": 6.033009684059654e-05,
+          "masked_mse_global": 6.022855846191697e-05,
+          "designs": 881
+        },
+        "50": {
+          "relative_l2": 0.054081294109119514,
+          "edge_relative_l2": 0.07321831387669592,
+          "gradient_relative_l2": 0.4731074335857679,
+          "masked_mse": 6.351885798288081e-05,
+          "masked_mse_global": 6.341193628351073e-05,
+          "designs": 881
+        }
+      },
+      "config_sha256": "d72385fc3e178ad5735b7d22dc43bf3cbd30cf150450430b943a9a2d39c8fb29"
+    },
+    {
+      "schedule": "warmup-cosine",
+      "seed": 6180,
+      "phase": "screen",
+      "run": "/courses/CS6180.202710/students/chen.chang2/round3-screen-6180/R3-S2-warmup-cosine-seed6180",
+      "checkpoint": "/courses/CS6180.202710/students/chen.chang2/round3-screen-6180/R3-S2-warmup-cosine-seed6180/best-field.pt",
+      "checkpoint_sha256": "20cf28fcba91cec7626793139e2342c92326523ec491d992393af53cf4ad2430",
+      "epoch": 460,
+      "steps": {
+        "20": {
+          "relative_l2": 0.04874366103718005,
+          "edge_relative_l2": 0.06652952931455583,
+          "gradient_relative_l2": 0.43226324244798064,
+          "masked_mse": 5.7581465741044834e-05,
+          "masked_mse_global": 5.7478833985103844e-05,
+          "designs": 881
+        },
+        "50": {
+          "relative_l2": 0.05036231490575141,
+          "edge_relative_l2": 0.0688668992832857,
+          "gradient_relative_l2": 0.44969435629860904,
+          "masked_mse": 6.156054598601707e-05,
+          "masked_mse_global": 6.145003193789917e-05,
+          "designs": 881
+        }
+      },
+      "config_sha256": "2be4d16c676fc867e53ad2630584eaa3411b4044f5cd5d52c5a3f7bd7223cf76"
+    },
+    {
+      "schedule": "constant",
+      "seed": 6181,
+      "phase": "confirm",
+      "run": "/scratch/lyu.haor/round3/confirm/R3-S0-constant-seed6181",
+      "checkpoint": "/scratch/lyu.haor/round3/confirm/R3-S0-constant-seed6181/best-field.pt",
+      "checkpoint_sha256": "bc5a7f0a788441a92d6b9d0abea51177c6ef3e475067df3adfc833207ef54fdf",
+      "epoch": 500,
+      "steps": {
+        "20": {
+          "relative_l2": 0.05090648082190313,
+          "edge_relative_l2": 0.06923727965566624,
+          "gradient_relative_l2": 0.44169630797250764,
+          "masked_mse": 5.943090671950754e-05,
+          "masked_mse_global": 5.932787044780143e-05,
+          "designs": 881
+        },
+        "50": {
+          "relative_l2": 0.05253444251107884,
+          "edge_relative_l2": 0.07166899652461683,
+          "gradient_relative_l2": 0.45904578092341347,
+          "masked_mse": 6.286055278631143e-05,
+          "masked_mse_global": 6.275184770489052e-05,
+          "designs": 881
+        }
+      },
+      "config_sha256": "faa70e7f6332bcec738912a7724728a7de7d989ec3005a0a7c554997318f1647"
+    },
+    {
+      "schedule": "constant",
+      "seed": 6182,
+      "phase": "confirm",
+      "run": "/scratch/lyu.haor/round3/confirm/R3-S0-constant-seed6182",
+      "checkpoint": "/scratch/lyu.haor/round3/confirm/R3-S0-constant-seed6182/best-field.pt",
+      "checkpoint_sha256": "542c3e0dffe3b9a7d84135d6e103ecc3b2633fef74e4b516a5d5d7e18270dd6c",
+      "epoch": 500,
+      "steps": {
+        "20": {
+          "relative_l2": 0.05327619539575198,
+          "edge_relative_l2": 0.07114698853068169,
+          "gradient_relative_l2": 0.4389600082104332,
+          "masked_mse": 6.175419716686037e-05,
+          "masked_mse_global": 6.16509321729368e-05,
+          "designs": 881
+        },
+        "50": {
+          "relative_l2": 0.054834731436583684,
+          "edge_relative_l2": 0.07336421717910396,
+          "gradient_relative_l2": 0.4570055359039305,
+          "masked_mse": 6.517497351206604e-05,
+          "masked_mse_global": 6.50656429491523e-05,
+          "designs": 881
+        }
+      },
+      "config_sha256": "0f75bbfa65f62ed89970e155bd94195b7b33d9c4dddd06cb3033b7db25740e0e"
+    },
+    {
+      "schedule": "warmup-cosine",
+      "seed": 6181,
+      "phase": "confirm",
+      "run": "/scratch/lyu.haor/round3/confirm/R3-S2-warmup-cosine-seed6181",
+      "checkpoint": "/scratch/lyu.haor/round3/confirm/R3-S2-warmup-cosine-seed6181/best-field.pt",
+      "checkpoint_sha256": "9957521f455757685406cc1fef6f4b7d266999cde82d70c128b19d341cf7e29a",
+      "epoch": 480,
+      "steps": {
+        "20": {
+          "relative_l2": 0.050726710047539016,
+          "edge_relative_l2": 0.06767001542087604,
+          "gradient_relative_l2": 0.42899676440815737,
+          "masked_mse": 6.0427893577687724e-05,
+          "masked_mse_global": 6.032067477426182e-05,
+          "designs": 881
+        },
+        "50": {
+          "relative_l2": 0.052108335995329935,
+          "edge_relative_l2": 0.06961556558588515,
+          "gradient_relative_l2": 0.4458595259432941,
+          "masked_mse": 6.388438422228363e-05,
+          "masked_mse_global": 6.37704696669706e-05,
+          "designs": 881
+        }
+      },
+      "config_sha256": "3b7e0f63c966db87decd51ccc8ed2211bfcc64fee09dbee1b721fd44c479f120"
+    },
+    {
+      "schedule": "warmup-cosine",
+      "seed": 6182,
+      "phase": "confirm",
+      "run": "/scratch/lyu.haor/round3/confirm/R3-S2-warmup-cosine-seed6182",
+      "checkpoint": "/scratch/lyu.haor/round3/confirm/R3-S2-warmup-cosine-seed6182/best-field.pt",
+      "checkpoint_sha256": "1d686c4a9e126716e6a22efdf828085d72a4bc027c2c07f78014e40344649409",
+      "epoch": 500,
+      "steps": {
+        "20": {
+          "relative_l2": 0.05243161894367656,
+          "edge_relative_l2": 0.0704606188707141,
+          "gradient_relative_l2": 0.43528706060297506,
+          "masked_mse": 6.178982028912311e-05,
+          "masked_mse_global": 6.168488196065663e-05,
+          "designs": 881
+        },
+        "50": {
+          "relative_l2": 0.05382443937075523,
+          "edge_relative_l2": 0.07245039406598651,
+          "gradient_relative_l2": 0.45260934504344524,
+          "masked_mse": 6.536237973622573e-05,
+          "masked_mse_global": 6.525059189897367e-05,
+          "designs": 881
+        }
+      },
+      "config_sha256": "1346af92417d8b5216b9487729319bb78e39d396ead717814608e6a9ea793a45"
+    }
+  ],
+  "note": "Schedule and sampler selected by mean validation MSE across three independently trained models, never by the luckiest seed."
+}

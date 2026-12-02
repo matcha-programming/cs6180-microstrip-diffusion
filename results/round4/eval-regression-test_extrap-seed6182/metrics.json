@@ -1,0 +1,97 @@
+{
+  "run": "/scratch/lyu.haor/round4/regression-seed6182",
+  "arm": "regression",
+  "split": "test_extrap",
+  "designs": 979,
+  "checkpoint_epoch": 19,
+  "checkpoint_sha256": "2fa84889b8ddbdd022ba45c7b2d1430f14074a4661da7865feff83376aa3a9af",
+  "ddim_steps": null,
+  "sampler_steps": null,
+  "steps_source": null,
+  "sampler": null,
+  "draw_seeds": [
+    6180
+  ],
+  "smoke_test_only": false,
+  "base_4r": {
+    "relative_l2": {
+      "mean": 0.011547781193136134,
+      "median": 0.009549080394208431,
+      "std": 0.0059187308229074346
+    },
+    "edge_relative_l2": {
+      "mean": 0.014966929674841105,
+      "median": 0.012943384237587452,
+      "std": 0.009472841440609637
+    },
+    "gradient_relative_l2": {
+      "mean": 0.21745809453013482,
+      "median": 0.2130555957555771,
+      "std": 0.0448193498203581
+    },
+    "masked_mse": {
+      "mean": 2.023458146219876e-06,
+      "median": 8.194276688300306e-07,
+      "std": 3.4847950442406835e-06
+    },
+    "designs": 979
+  },
+  "zero_residual_max_abs_metric_gap": 0.0,
+  "sampling_seconds_all_draws": 1.7933423016220331,
+  "single_draws": [
+    {
+      "relative_l2": {
+        "mean": 0.00712918854162546,
+        "median": 0.0064887385815382,
+        "std": 0.003580323097837813
+      },
+      "edge_relative_l2": {
+        "mean": 0.009151916908132591,
+        "median": 0.007819430902600288,
+        "std": 0.00893727029866265
+      },
+      "gradient_relative_l2": {
+        "mean": 0.2054108621455554,
+        "median": 0.20325309038162231,
+        "std": 0.04675662905220334
+      },
+      "masked_mse": {
+        "mean": 7.135401315933968e-07,
+        "median": 4.2826428625630797e-07,
+        "std": 1.9822614618428295e-06
+      },
+      "designs": 979
+    }
+  ],
+  "single_draw_mean": {
+    "relative_l2": 0.00712918854162546,
+    "edge_relative_l2": 0.009151916908132591,
+    "gradient_relative_l2": 0.2054108621455554,
+    "masked_mse": 7.135401315933968e-07
+  },
+  "batch_one_seconds_per_draw_excluding_base": 0.0070370957255363464,
+  "note_latency": "Excludes the 4R forward pass (precomputed); add 4R latency for a new design.",
+  "source_sha256": {
+    "experiments-round-2/draw_study.py": "3ccb32463d0bb6ac90e473e37f420ad5bb53fca86c8013e99f93eef1c3c73b1a",
+    "experiments-round-2/freeze_selection.py": "326ada796521887f07257ba4103779145c4d3c7a39177af9148f6d3848a2c6d8",
+    "experiments-round-2/report.py": "a5a291e87560f44484cc4fc1a3e0c75a795c41ce783c5491b0d64c270f173825",
+    "experiments-round-2/run.py": "9ce62175fd5b4b6630689b2abe265294dd541d79f4506d6a300984531eab3840",
+    "experiments-round-2/support.py": "595183e9f791d42a428ca20a4501e191f9199e11196c7d5efae430757d1c5e3d",
+    "experiments-round-2/test_round2.py": "7cd80e4ce6e8f38aa60cdc6bd9159960e0fb11e18e61b30e7862f00dcb83d95c",
+    "experiments-round-2/train.py": "bc8a5e9a503f2ed499db85e73ddba37a9fe17983664d9cb610b084cfd1d03b5d",
+    "experiments/remaining/models.py": "20f12aa865ea5df055c579c30fd1669486b73f0ac1e31917cb76fb3d755a1172",
+    "experiments/pca_gp/metric_utils.py": "2a01afdadd13a245218d3ceb080001731fd5eb9566c9fbfc71347df0b9dd5bb7",
+    "experiments-round-4/base_predictions.py": "4f6723727c482d321c0f417d975106cf66ba4cc6e1c3ff689cf6e95e4d588ec5",
+    "experiments-round-4/common.py": "63805374dc1b5a6525a99c4cabd96a1320bf8830b43549e8e3abe6c093180519",
+    "experiments-round-4/evaluate.py": "61d2bb68fb3bc38300f3202f50f44ff3e53483e0fafe7a3865c3dec083606250",
+    "experiments-round-4/test_residual.py": "a16b52b695cac6fb4a8b3a240ffcaac3eea709760d64ab613f4cfdb6480a65fd",
+    "experiments-round-4/train.py": "89463ee31d18c65c3292cf90f80c8e6c25a17cf79a5caff4d4f4446dc7f9d4df",
+    "experiments-round-3/schedules.py": "fc995eb8e8545344379fb3a9dad9c7225690a4aa5507a06c4d96625e61c7b825"
+  },
+  "torch_version": "2.5.1+cu124",
+  "numpy_version": "2.2.6",
+  "hostname": "d1004",
+  "slurm_job_id": "12298173",
+  "gpu": "Tesla V100-SXM2-32GB",
+  "metric_convention": "run 11597463: valid pixels; Euclidean 3-pixel edge; forward coordinate gradients with valid endpoints"
+}

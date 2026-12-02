@@ -18,10 +18,20 @@ All five schedules in the [Round 3 learning-rate screen](results/round3/11802771
 | 4R | Deterministic U-Net | 2.87% | 1.15% | [11604740](results/unet_regression/11604740/) |
 | 4, matched to 4R | Position-conditioned DDPM, DDIM-50 | 7.56% | 5.81% | [11604740](results/unet_regression/11604740/) |
 | 6 | Residual DDPM, DDIM-50 | 7.99% | 6.50% | [11603443](results/remaining/11603443/) |
-| Round 4, arm B | Residual U-Net on frozen 4R | **2.51%** | 0.70% | [round4](results/round4/) |
-| Round 4, arm A | Residual DDPM on frozen 4R, DDIM-20 (one draw; mean of 8 draws) | 3.30% (2.63%) | 0.86% (**0.65%**) | [round4](results/round4/) |
+| Round 4, arm B | Residual U-Net on frozen 4R (3 seeds) | **2.52%** | 0.71% | [round4](results/round4/) |
+| Round 4, control | Single U-Net, Round 3 training protocol, no base (3 seeds) | 2.54% | 0.69% | [round4](results/round4/) |
+| Round 4, arm A | Residual DDPM on frozen 4R, DDIM-20 (one draw; mean of 8 draws; 3 seeds) | 3.28% (2.62%) | 0.83% (0.64%) | [round4](results/round4/) |
+| Round 4, arm C | Residual flow matching on frozen 4R, Euler-20 (one draw; mean of 8 draws; 3 seeds) | 2.87% (**2.52%**) | 0.64% (**0.52%**) | [round4](results/round4/) |
 
-**Round 4 (residual learning on top of 4R).** A deterministic U-Net trained on the 4R residual is the most accurate single-pass model so far: 2.51% test error, against 2.87% for 4R. The same network trained as a residual DDPM is worse than 4R with one draw (3.30%), and needs eight draws to come close (2.63%), at about 170 times the cost. Its K-draw MSE fits `a + b/K`. The limit `a` equals the residual U-Net's MSE, and `b` equals the measured variance between draws. The diffusion model's mean is the regression answer, and every draw adds independent noise. See [results/round4](results/round4/). These are single-seed results.
+**Round 4 (residual learning on top of 4R, three training seeds per arm).**
+
+- **Best single-pass models.** A deterministic U-Net trained on the 4R residual (arm B, 2.52% test error) is among the most accurate single-pass models so far, against 2.87% for 4R.
+- **The gain comes from the training protocol.** A single U-Net with 4R's architecture, retrained from scratch under the Round 3 protocol, matches arm B (2.54%) and has a lower test MSE, without needing 4R at all. So the gain over 4R comes from the longer warmup-cosine training with EMA, not from residual learning.
+- **Generative arms on test.** On the same residual target, one DDPM draw is worse than 4R (3.28%). One flow-matching draw roughly ties it (2.87%). Averaging eight draws brings both close to the deterministic U-Nets, at about 60 times the cost.
+- **Generative MSE = regression + sampling noise.** For both generative arms, the K-draw MSE fits `a + b/K`. On test, the limit `a` is the regression MSE and `b` is the measured variance between draws. Each draw adds independent noise to the regression answer.
+- **The exception: flow on extrapolation.** Flow matching's conditional mean is about 35% better than regression in MSE, and one draw already beats every deterministic model (0.64% vs 0.69%).
+
+See [results/round4](results/round4/).
 
 Among the earlier results (Experiments 1–6), the deterministic U-Net has the lowest overall field and edge errors. The plain DeepONet continuation reduced its original test error from 17.75% to 5.76%, showing that the original 100-epoch cutoff understated its performance. Against its matched diffusion control on the same P100, it needs about 10 ms per prediction versus 586 ms per diffusion draw. Averaging three diffusion draws improves accuracy but adds cost and does not close the field-error gap. Residual diffusion's three-draw average slightly improves extrapolation gradient error; the complete reports retain this tradeoff.
 
@@ -38,7 +48,7 @@ pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cu124
 pip install -r requirements.txt
 ```
 
-**Headline result, one command.** This trains and evaluates Round 4 arm B (residual U-Net on frozen 4R, 2.51% test error) on Explorer. It submits a dependent Slurm chain: base predictions, then training (about 3.5 V100 hours), then test and extrapolation evaluation:
+**Headline result, one command.** This trains and evaluates Round 4 arm B (residual U-Net on frozen 4R; 2.51% test error at seed 6180, 2.52% over three seeds) on Explorer. It submits a dependent Slurm chain: base predictions, then training (about 3.5 V100 hours), then test and extrapolation evaluation:
 
 ```sh
 cd experiments-round-4 && MICROSTRIP_PYTHON=$(which python) RESIDUAL_ROOT=/scratch/$USER/round4 ./reproduce.sh
@@ -52,11 +62,11 @@ The scores are written to `$RESIDUAL_ROOT/eval-regression-test/metrics.json`. Th
 python results/round4/make_figures.py
 ```
 
-**Where each number comes from.** Every row of the results table links to a results folder. Each folder's `metrics.json` holds the reported mean, and its README gives the job ID, hardware, selected checkpoint and source hashes. Round 4 numbers come from `results/round4/eval-*/metrics.json`, and the K-draw fit comes from [make_figures.py](results/round4/make_figures.py).
+**Where each number comes from.** Every row of the results table links to a results folder. Each folder's `metrics.json` holds the reported mean, and its README gives the job ID, hardware, selected checkpoint and source hashes. Round 4 numbers come from `results/round4/eval-*/metrics.json`. They are collected per seed into [summary.csv](results/round4/summary.csv) by [summarize.py](results/round4/summarize.py), and the K-draw fits come from [make_figures.py](results/round4/make_figures.py).
 
 ## Reports and artifacts
 
-- [Round 4: residual U-Net and residual DDPM on top of 4R, with figures](results/round4/)
+- [Round 4: residual U-Net, DDPM and flow matching on top of 4R, plus a single U-Net control, three seeds each, with figures](results/round4/)
 - [Round 3: confirmation runs at training seeds 6181/6182](results/round3/confirm-12143806/)
 - [Round 3: completed schedule comparison and frozen confirmation plan](results/round3/11802771/)
 - [Original Fourier, direct diffusion, DDIM, and residual experiments](results/remaining/11603443/)

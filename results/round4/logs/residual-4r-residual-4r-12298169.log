@@ -1,0 +1,1 @@
+RESIDUAL_EVALUATED {"arm": "regression", "split": "test_extrap", "ddim_steps": null, "single_draw_mean": {"relative_l2": 0.007176149616054087, "edge_relative_l2": 0.009293898427811384, "gradient_relative_l2": 0.20519974004321248, "masked_mse": 7.214473266791346e-07}}

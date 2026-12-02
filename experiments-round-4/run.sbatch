@@ -13,7 +13,7 @@
 #   sbatch run.sbatch train regression
 #   sbatch --time=02:00:00 run.sbatch evaluate diffusion test
 # Required: MICROSTRIP_PYTHON (CUDA environment) and RESIDUAL_ROOT (output root on scratch).
-# Arms: diffusion, regression, flow, single (single-network control).
+# Arms: diffusion, regression, flow, flow-direct (arm C without the 4R base), single (single-network control).
 # Optional: RESIDUAL_SEED (training seed, default 6180), RESIDUAL_SAMPLER (diffusion evaluation
 # sampler: original or recompute-eps), RESIDUAL_STEPS (sampler-step override for a generative
 # arm's evaluation; an ablation), RESIDUAL_BASE_WIDTH (U-Net base width, default 36; the output

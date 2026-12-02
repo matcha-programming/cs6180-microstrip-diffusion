@@ -14,10 +14,10 @@ import time
 import numpy as np
 import torch
 
-from common import (DEFAULT_DATA, METRICS, SAMPLERS, Residual, ResidualData, dump, legacy, make_model, predict_regression,
+from common import (DEFAULT_DATA, METRICS, SAMPLERS, Direct, Residual, ResidualData, dump, legacy, make_model, predict_regression,
                     predict_single, provenance, records, sample_flow, sample_residual, setup, sha, summarize, sync, tensors)
 
-GENERATIVE = ("diffusion", "flow")
+GENERATIVE = ("diffusion", "flow", "flow-direct")
 
 
 def choose_steps(validation):
@@ -67,6 +67,8 @@ def main(argv=None):
     transform = Residual(*tensors(np.array(config["field_mean"], np.float32), np.array(config["field_std"], np.float32), device),
                          *tensors(np.array(config["residual_mean"], np.float32), np.array(config["residual_std"], np.float32), device))
     arm = config["arm"]
+    # The residual transform is kept for the zero-residual check; flow-direct samples through Direct.
+    generator = Direct(transform.field_mean, transform.field_std) if arm == "flow-direct" else transform
     model = (make_model("paired", config["base"]) if arm == "single"
              else legacy.ConditionalUNet(residual=True, base=config["base"])).to(device)
     chosen = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
@@ -85,8 +87,8 @@ def main(argv=None):
     def predict(batch, ids, seed):
         if arm == "diffusion":
             return sample_residual(model, batch, ids, seed, transform, alpha, steps, args.sampler)
-        if arm == "flow":
-            return sample_flow(model, batch, ids, seed, transform, steps)
+        if arm in ("flow", "flow-direct"):
+            return sample_flow(model, batch, ids, seed, generator, steps)
         if arm == "single":
             return predict_single(model, batch, transform.field_mean, transform.field_std)
         return predict_regression(model, batch, transform)
@@ -118,7 +120,7 @@ def main(argv=None):
               "checkpoint_epoch": chosen["epoch"], "checkpoint_sha256": validation["checkpoints"]["best-field"]["sha256"],
               "ddim_steps": steps, "sampler_steps": steps,
               "steps_source": None if steps is None else ("override (ablation)" if args.steps else "validation"),
-              "sampler": args.sampler if arm == "diffusion" else ("euler" if arm == "flow" else None),
+              "sampler": args.sampler if arm == "diffusion" else ("euler" if arm in ("flow", "flow-direct") else None),
               "draw_seeds": seeds, "smoke_test_only": config["smoke_test_only"],
               "base_4r": summarize(base_records), "zero_residual_max_abs_metric_gap": zero_gap,
               "sampling_seconds_all_draws": seconds}
@@ -148,7 +150,7 @@ def main(argv=None):
         call()
     sync(device)
     result["batch_one_seconds_per_draw_excluding_base"] = (time.perf_counter() - t0) / 5
-    result["note_latency"] = ("Complete prediction; the single-network control does not use the 4R base." if arm == "single"
+    result["note_latency"] = ("Complete prediction; this control does not use the 4R base." if arm in ("single", "flow-direct")
                               else "Excludes the 4R forward pass (precomputed); add 4R latency for a new design.")
     result.update(provenance(device))
     dump(args.output / "metrics.json", result)

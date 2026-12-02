@@ -11,7 +11,7 @@ import torch
 import base_predictions
 import evaluate
 import train
-from common import Residual, ResidualData, legacy, make_model, sample_residual, tensors
+from common import Direct, Residual, ResidualData, legacy, make_model, sample_flow, sample_residual, tensors
 
 
 def fixture(path):
@@ -134,8 +134,21 @@ class ResidualTests(unittest.TestCase):
                            str(self.base), "--output", str(self.root / "eval-sampler-reg"), "--device", "cpu",
                            "--allow-smoke", "--sampler", "recompute-eps"])
 
+    def test_direct_flow_ignores_the_base(self):
+        data = ResidualData(self.data, self.base)
+        direct = Direct(*tensors(*data.statistics("field"), "cpu"))
+        model = legacy.ConditionalUNet(residual=True, base=8)
+        batch = data.batch(data.splits["val"], "cpu")
+        ids = data.sample_ids[data.splits["val"]]
+        target = direct.target(batch)
+        self.assertLess(float((direct.field(target, batch, clamp=False) - batch["u"]).abs().max()), 1e-5)
+        a = sample_flow(model, batch, ids, 6180, direct, 3)
+        shifted = dict(batch, base=batch["base"] + 0.5)
+        self.assertTrue(torch.equal(a, sample_flow(model, shifted, ids, 6180, direct, 3)))
+        self.assertTrue((a.masked_select(batch["mask"][:, None].expand_as(a)) == 0).all())
+
     def test_flow_and_single_arms_train_and_evaluate(self):
-        for arm in ("flow", "single"):
+        for arm in ("flow", "flow-direct", "single"):
             run = self.root / f"run-{arm}"
             train.main(["--arm", arm, "--data", str(self.data), "--base-predictions", str(self.base),
                         "--output", str(run), "--device", "cpu", "--smoke"])
@@ -143,13 +156,13 @@ class ResidualTests(unittest.TestCase):
             self.assertEqual(config["arm"], arm)
             validation = json.loads((run / "validation.json").read_text())
             scores = validation["checkpoints"]["best-field"]["scores"]
-            self.assertEqual(sorted(scores), ["2", "3"] if arm == "flow" else ["deterministic"])
+            self.assertEqual(sorted(scores), ["deterministic"] if arm == "single" else ["2", "3"])
             out = self.root / f"eval-{arm}"
             evaluate.main(["--run", str(run), "--split", "test", "--data", str(self.data), "--base-predictions",
                            str(self.base), "--draws", "3", "--output", str(out), "--device", "cpu", "--allow-smoke"])
             metrics = json.loads((out / "metrics.json").read_text())
             self.assertTrue(np.isfinite(metrics["single_draw_mean"]["relative_l2"]))
-            self.assertEqual("ensembles" in metrics, arm == "flow")
+            self.assertEqual("ensembles" in metrics, arm != "single")
         # The single-network control has 4R's backbone and parameter count at the same width.
         self.assertEqual(json.loads((self.root / "run-single/config.json").read_text())["parameters"],
                          sum(p.numel() for p in make_model("paired", 8).parameters()))

@@ -4,6 +4,8 @@
 --arm regression  Arm B: the same network, zero noisy planes and t = 0, predicting r directly.
 --arm flow        Arm C: residual flow matching (rectified flow) with the same network and condition.
 --arm single      Control: one position U-Net trained the 4R way (no base model) under this protocol.
+--arm flow-direct Control for arm C: the same network and flow objective on the full field, with
+                  zero condition planes, so the 4R base is never used.
 
 All arms share the Round 3 optimizer protocol and select their best EMA checkpoint by
 generated-field MSE on validation. Test splits are never loaded here.
@@ -21,11 +23,12 @@ import time
 import numpy as np
 import torch
 
-from common import (DEFAULT_DATA, NAMES, Residual, ResidualData, Schedule, ScheduleSpec, dump, field_scores, legacy,
+from common import (DEFAULT_DATA, NAMES, Direct, Residual, ResidualData, Schedule, ScheduleSpec, dump, field_scores, legacy,
                     make_model, masked_epsilon_objective, predict_regression, predict_single, provenance, sample_flow,
                     sample_residual, save_checkpoint, setup, sha, sync, tensors, validation_rows)
 
-GENERATIVE = ("diffusion", "flow")
+GENERATIVE = ("diffusion", "flow", "flow-direct")
+FLOW = ("flow", "flow-direct")
 
 
 @torch.inference_mode()
@@ -50,7 +53,7 @@ def noise_validation(model, data, transform, alpha, device, batch_size):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--arm", choices=["diffusion", "regression", "flow", "single"], required=True)
+    parser.add_argument("--arm", choices=["diffusion", "regression", "flow", "flow-direct", "single"], required=True)
     parser.add_argument("--data", default=DEFAULT_DATA)
     parser.add_argument("--base-predictions", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
@@ -88,6 +91,8 @@ def main(argv=None):
     field_mean, field_std = data.statistics("field")
     residual_mean, residual_std = data.statistics("residual")
     transform = Residual(*tensors(field_mean, field_std, device), *tensors(residual_mean, residual_std, device))
+    if args.arm == "flow-direct":
+        transform = Direct(*tensors(field_mean, field_std, device))
     panel = validation_rows(data, args.validation_count) if args.arm in GENERATIVE else data.splits["val"]
     steps_per_epoch = math.ceil(len(data.splits["train"]) / args.batch_size)
     max_updates = steps_per_epoch * args.epochs
@@ -110,10 +115,13 @@ def main(argv=None):
         "split_hashes": data.fields.split_hashes(), "selection_rows": [int(r) for r in panel],
         "network": ("experiments-round-2/support.py PositionUNet (the 4R backbone): 2 zero field planes + 2 fixed position planes"
                     if args.arm == "single" else
+                    "experiments/remaining/models.py ConditionalUNet(residual=True): input = 2 standardized field planes + 2 zero planes (no base)"
+                    if args.arm == "flow-direct" else
                     "experiments/remaining/models.py ConditionalUNet(residual=True): input = 2 residual planes + 2 standardized 4R planes"),
         "objective": {"diffusion": "masked epsilon MSE on the standardized residual, 1,000 linear steps",
                       "regression": "masked MSE on the standardized residual; zero noisy planes, t = 0",
                       "flow": "masked velocity MSE, rectified flow x_t = (1-t) noise + t residual, t ~ U(0,1), time input t*999",
+                      "flow-direct": "as flow, but on the standardized field with zero condition planes; base model unused",
                       "single": "masked MSE on the standardized field; zero field planes, t = 0; base model unused"}[args.arm],
         "precision": "float32", "ema_decay": .999, "gradient_clip": 1.0,
         "selection": ("global masked field MSE, fixed validation panel, draw seed 6180, field-steps sampler steps, every field-interval epochs"
@@ -146,7 +154,7 @@ def main(argv=None):
         if args.arm == "diffusion":
             return lambda batch, ids, seed: sample_residual(net, batch, ids, 6180 if seed is None else seed,
                                                             transform, alpha, steps)
-        if args.arm == "flow":
+        if args.arm in FLOW:
             return lambda batch, ids, seed: sample_flow(net, batch, ids, 6180 if seed is None else seed, transform, steps)
         if args.arm == "single":
             return lambda batch, ids, seed: predict_single(net, batch, transform.field_mean, transform.field_std)
@@ -181,7 +189,7 @@ def main(argv=None):
                     zeros = torch.zeros_like(target)
                     t = torch.zeros(len(target), device=device, dtype=torch.long)
                     loss, _, _ = masked_epsilon_objective(model(zeros, t, batch["x"]), target, batch["mask"], alpha[t])
-                elif args.arm == "flow":
+                elif args.arm in FLOW:
                     valid = (~batch["mask"])[:, None]
                     noise = torch.randn_like(target) * valid
                     tf = torch.rand(len(target), device=device)

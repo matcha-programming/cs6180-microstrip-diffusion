@@ -136,6 +136,31 @@ class Residual:
         return field.masked_fill(batch["mask"][:, None], 0)
 
 
+class Direct:
+    """The Residual interface for a model that never sees the 4R base.
+
+    The condition planes are zero and the target is the standardized field itself, so a network
+    trained through this transform learns the field from the design parameters alone.
+    """
+
+    def __init__(self, field_mean, field_std):
+        self.field_mean, self.field_std = field_mean, field_std
+        self.mean, self.std = field_mean, field_std
+
+    def condition(self, batch):
+        return torch.zeros_like(batch["u"])
+
+    def target(self, batch):
+        valid = (~batch["mask"])[:, None]
+        return ((batch["u"] - self.mean) / self.std) * valid
+
+    def field(self, standardized, batch, clamp=True):
+        field = standardized * self.std + self.mean
+        if clamp:
+            field = field.clamp(-1, 1)
+        return field.masked_fill(batch["mask"][:, None], 0)
+
+
 SAMPLERS = ("original", "recompute-eps")
 
 

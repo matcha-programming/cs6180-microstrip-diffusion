@@ -14,7 +14,9 @@
 # CONFIG is a key of common.CONFIGS (plain-small, plain, fourier, geometry, geometry-modified,
 # geometry-large, pod). SPLIT is test or test_extrap.
 # Required: MICROSTRIP_PYTHON (CUDA environment) and DEEPONET_ROOT (output root on scratch).
-# Optional: DEEPONET_SEED (training seed, default 6180), MICROSTRIP_DATA, DEEPONET_RESUME=1.
+# Optional: DEEPONET_SEED (training seed, default 6180), MICROSTRIP_DATA, DEEPONET_RESUME=1,
+# DEEPONET_MAX_HOURS (cumulative training-time cap in hours, default 7; raise it to resume a run
+# that stopped at the cap).
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR:?Submit from experiments-round-5}"
 export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1
@@ -29,7 +31,7 @@ nvidia-smi > "${ROOT_OUT}/gpu-${SLURM_JOB_ID}.txt" 2>&1 || true
 case "${1:?stage: train CONFIG | evaluate CONFIG SPLIT | choose}" in
   train)
     exec "${PY}" -u train.py --config "${2:?config}" --seed "${SEED}" --data "${DATA}" \
-      --output "${ROOT_OUT}/${2}-seed${SEED}" ${DEEPONET_RESUME:+--resume} ;;
+      --output "${ROOT_OUT}/${2}-seed${SEED}" --max-train-hours "${DEEPONET_MAX_HOURS:-7}" ${DEEPONET_RESUME:+--resume} ;;
   evaluate)
     exec "${PY}" -u evaluate.py --run "${ROOT_OUT}/${2:?config}-seed${SEED}" --split "${3:?split}" --data "${DATA}" \
       --output "${ROOT_OUT}/eval-${2}-${3}${SUFFIX}" ;;

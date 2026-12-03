@@ -63,7 +63,9 @@ DEEPONET_SEED=6181 sbatch run.sbatch train <chosen>             # confirmation s
 sbatch --time=00:30:00 run.sbatch evaluate <chosen> test        # held-out scoring
 ```
 
-Outputs go to `$DEEPONET_ROOT/<config>-seed<seed>/` (config, history, `best.pt`, `last.pt`, `validation.json`, `complete.json`) and `$DEEPONET_ROOT/eval-<config>-<split>[-seed<seed>]/` (`metrics.json`, `per_design.json`, `examples.npz`). `DEEPONET_RESUME=1` continues a run that hit its time budget.
+Outputs go to `$DEEPONET_ROOT/<config>-seed<seed>/` (config, history, `best.pt`, `last.pt`, `validation.json`, `complete.json`) and `$DEEPONET_ROOT/eval-<config>-<split>[-seed<seed>]/` (`metrics.json`, `per_design.json`, `examples.npz`). `DEEPONET_RESUME=1` continues a run that hit its time budget. The cap is cumulative across resumes (default 7 hours), so set `DEEPONET_MAX_HOURS` above the time already spent, for example `DEEPONET_RESUME=1 DEEPONET_MAX_HOURS=8`.
+
+**Screening status.** In the first screen (jobs 12352131–12352142), `geometry-large` reached the 7-hour cap at epoch 491 of 500, and `choose.py` correctly refused to choose. The run is resumed for its last nine epochs before the choice is made.
 
 ## Tests
 

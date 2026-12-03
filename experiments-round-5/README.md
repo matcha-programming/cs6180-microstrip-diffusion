@@ -67,6 +67,28 @@ Outputs go to `$DEEPONET_ROOT/<config>-seed<seed>/` (config, history, `best.pt`,
 
 **Screening status.** In the first screen (jobs 12352131–12352142), `geometry-large` reached the 7-hour cap at epoch 491 of 500, and `choose.py` correctly refused to choose. The run is resumed for its last nine epochs before the choice is made.
 
+## Round 5b: overfit first, then regularize
+
+**What the first screen showed.** Every configuration with 0.5 M parameters or more overfits. The best validation epoch is 89–253 of 500. After it, the training loss keeps falling while validation MSE rises by 16–94% by epoch 500. Selection on validation acts as early stopping. The largest model overfits most, yet it has the best validation MSE (2.571e-5, below the U-Net's 2.663e-5). The small Experiment 2 network did the opposite: it was still improving at epoch 500. Experiment 2 reached its plateau only after 1,145 constant-LR epochs, so this network likely needs more updates, and possibly no 1/√rank output scale.
+
+**Plan.** We follow the recipe of first showing that the model can overfit, then regularizing it back.
+
+1. **Capacity ladder.** A plain-coordinate DeepONet at four sizes: small (128 × 4, rank 64), medium (256 × 4, 128), large (512 × 6, 256) and extra large (1024 × 4, 256). Every epoch now also scores 881 fixed training designs (`train_panel_mse`) in the same field units as validation, so the generalization gap is measured directly rather than inferred from the training loss.
+2. **Regularize the large rung**, one change at a time:
+
+| Config | Change from `5b-ladder-l` | Rationale |
+|---|---|---|
+| `5b-wd1e-3`, `5b-wd1e-2` | AdamW weight decay 1e-3 or 1e-2 (was 0) | standard capacity control |
+| `5b-dropout` | dropout 0.1 after every branch hidden layer | the branch sees only 7,048 four-dimensional inputs, while the trunk sees millions of pixels, so the branch is where memorization can happen |
+| `5b-short` | 150-epoch cosine horizon instead of 500 | the best epochs fall at 89–253 |
+| `5b-symmetric` | mirror symmetry built in: in field units, E_y(−y) = −E_y(y) and E_z(−y) = E_z(y) | the trace is centred and the y grid is mirror-symmetric, so this halves the function space without new data. `train.py` records how far the training fields deviate from this symmetry (`training_field_mirror_residual`) and refuses to run if the y grids are not symmetric |
+
+3. **Diagnostic.** `5b-small-unscaled` is `plain-small` without the 1/√rank output scale, trained on every pixel like the first screen.
+
+**Sampled pixels.** To fit the large rungs in a job, every Round 5b ladder and regularization run computes the training loss on 2,048 of the 8,192 pixels per design and step, sampled uniformly with replacement, as Experiment 2 did with 1,024. Masked samples carry zero weight. Validation and the training panel always use every pixel. Comparing `5b-ladder-m` with the first screen's `plain` (identical network, every pixel) measures the effect of this sampling.
+
+**Selection.** `choose.py --screen round5b` (or `sbatch run.sbatch choose round5b`) ranks the Round 5b runs by validation MSE and writes `choice-round5b.json`. Combinations of the helpful regularizers, and the confirmation seeds, follow from that ranking.
+
 ## Tests
 
 ```sh

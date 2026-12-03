@@ -43,6 +43,29 @@ CONFIGS = {
     "pod": dict(features="none", style="pod", width=256, depth=4, rank=128),
 }
 
+# Round 5b: find where the plain DeepONet overfits (capacity ladder), then regularize the large
+# rung. Training-loss pixels are sampled (2,048 of 8,192 per design and step, with replacement)
+# so the large rungs fit in a job; validation always uses every pixel. Keys besides the network
+# ones override train.py defaults: pixels, weight_decay, epochs.
+_LADDER = dict(features="plain", style="mlp", pixels=2048)
+_LARGE = dict(_LADDER, width=512, depth=6, rank=256)
+CONFIGS.update({
+    "5b-ladder-s": dict(_LADDER, width=128, depth=4, rank=64),
+    "5b-ladder-m": dict(_LADDER, width=256, depth=4, rank=128),
+    "5b-ladder-l": dict(_LARGE),
+    "5b-ladder-xl": dict(_LADDER, width=1024, depth=4, rank=256),
+    "5b-wd1e-3": dict(_LARGE, weight_decay=1e-3),
+    "5b-wd1e-2": dict(_LARGE, weight_decay=1e-2),
+    "5b-dropout": dict(_LARGE, branch_dropout=0.1),
+    "5b-short": dict(_LARGE, epochs=150),
+    "5b-symmetric": dict(_LARGE, symmetric=True),
+    # Diagnostic for plain-small: the first-screen network without the 1/sqrt(rank) output scale.
+    "5b-small-unscaled": dict(features="plain", style="mlp", width=128, depth=2, rank=64, rank_scale=False),
+})
+SCREENS = {"round5": ("plain-small", "plain", "fourier", "geometry", "geometry-modified", "geometry-large", "pod"),
+           "round5b": tuple(k for k in CONFIGS if k.startswith("5b-"))}
+TRAINING_KEYS = ("pixels", "weight_decay", "epochs")
+
 
 def provenance(device):
     result = round2_provenance(device)
@@ -141,10 +164,12 @@ class Features(nn.Module):
         return geometry_features(coords, x)
 
 
-def mlp(inputs, width, depth, outputs):
+def mlp(inputs, width, depth, outputs, dropout=0.):
+    """SiLU MLP. Dropout layers are only inserted when dropout > 0, so the state-dict keys of
+    dropout-free networks are unchanged from the first Round 5 screen."""
     layers, size = [], inputs
     for _ in range(depth):
-        layers += [nn.Linear(size, width), nn.SiLU()]
+        layers += [nn.Linear(size, width), nn.SiLU()] + ([nn.Dropout(dropout)] if dropout else [])
         size = width
     return nn.Sequential(*layers, nn.Linear(size, outputs))
 
@@ -157,17 +182,32 @@ class DeepONet(nn.Module):
     U from the branch input and V from the trunk input, gate every hidden layer of both
     networks: H <- (1 - Z) * U + Z * V with Z = tanh(W H + b), after a first plain tanh layer.
     Because V depends on the pixel, the branch is evaluated per pixel in this style.
+
+    Round 5b options (defaults reproduce the first screen exactly):
+    branch_dropout  dropout after every hidden layer of the branch ("mlp" style only).
+    rank_scale      divide the branch-trunk dot product by sqrt(rank) (True in the first screen).
+    symmetric       build the mirror symmetry of the microstrip into the output: in field units
+                    E_y(-y, z) = -E_y(y, z) and E_z(-y, z) = E_z(y, z). The network is evaluated at
+                    (y, z) and (-y, z) and the two outputs are combined. Needs the channel mean and
+                    standard deviation (set_standardization), because the symmetry holds for the
+                    field, not for the standardized field.
     """
 
-    def __init__(self, features, style="mlp", width=256, depth=4, rank=128, fourier_scale=1.0, seed=0):
+    def __init__(self, features, style="mlp", width=256, depth=4, rank=128, fourier_scale=1.0, seed=0,
+                 branch_dropout=0., rank_scale=True, symmetric=False):
         super().__init__()
         if style not in ("mlp", "modified"):
             raise ValueError(style)
-        self.style, self.rank = style, rank
+        if branch_dropout and style != "mlp":
+            raise ValueError("Branch dropout is implemented for the mlp style only")
+        self.style, self.rank, self.rank_scale, self.symmetric = style, rank, rank_scale, symmetric
         self.features = Features(features, fourier_scale, seed=seed)
         n = self.features.size
+        if symmetric:
+            # Standardized E_y offset -mean/std (see forward); filled by set_standardization.
+            self.register_buffer("symmetry_offset", torch.full((2,), float("nan")))
         if style == "mlp":
-            self.branch = mlp(4, width, depth, 2 * rank)
+            self.branch = mlp(4, width, depth, 2 * rank, branch_dropout)
             self.trunk = mlp(n, width, depth, 2 * rank)
         else:
             self.encode_u = nn.Linear(4, width)
@@ -178,8 +218,26 @@ class DeepONet(nn.Module):
             self.branch_out, self.trunk_out = nn.Linear(width, 2 * rank), nn.Linear(width, 2 * rank)
         self.bias = nn.Parameter(torch.zeros(2))
 
+    def set_standardization(self, mean, std):
+        if self.symmetric:
+            mean, std = torch.as_tensor(mean).reshape(2), torch.as_tensor(std).reshape(2)
+            self.symmetry_offset.copy_(torch.stack((-mean[0] / std[0], torch.zeros_like(mean[0]))))
+
     def forward(self, x, coords):
         """x: (B, 4); coords: (B, P, 2) physical (y/h, z/h). Returns (B, 2, P) standardized field."""
+        if not self.symmetric:
+            return self.unconstrained(x, coords)
+        if torch.isnan(self.symmetry_offset).any():
+            raise RuntimeError("Call set_standardization before using a symmetric model")
+        out = self.unconstrained(x, coords)
+        mirrored = self.unconstrained(x, coords * coords.new_tensor([-1., 1.]))
+        # Field p = o * s + m. Antisymmetric E_y: (p(y) - p(-y)) / 2 = s (o(y) - o(-y)) / 2, which in
+        # standardized units is (o(y) - o(-y)) / 2 - m / s. Symmetric E_z: (o(y) + o(-y)) / 2.
+        ey = (out[:, 0] - mirrored[:, 0]) / 2 + self.symmetry_offset[0]
+        ez = (out[:, 1] + mirrored[:, 1]) / 2
+        return torch.stack((ey, ez), dim=1)
+
+    def unconstrained(self, x, coords):
         feats = self.features(coords, x)
         b, p = coords.shape[:2]
         if self.style == "mlp":
@@ -196,7 +254,10 @@ class DeepONet(nn.Module):
                 hb, ht = (1 - zb) * u + zb * v, (1 - zt) * u + zt * v
             branch = self.branch_out(hb).reshape(b, p, 2, self.rank)
             trunk = self.trunk_out(ht).reshape(b, p, 2, self.rank)
-        return ((branch * trunk).sum(-1) / math.sqrt(self.rank)).transpose(1, 2) + self.bias[None, :, None]
+        dot = (branch * trunk).sum(-1)
+        if self.rank_scale:
+            dot = dot / math.sqrt(self.rank)
+        return dot.transpose(1, 2) + self.bias[None, :, None]
 
 
 class PODDeepONet(nn.Module):
@@ -242,11 +303,20 @@ class PODDeepONet(nn.Module):
         return torch.einsum("bck,ckp->bcp", coefficients, self.modes) + self.mean
 
 
-def build(config, seed=0):
+def build(config, seed=0, mean=None, std=None):
+    """The network of one configuration. Symmetric models also need the field mean and std."""
     if config["style"] == "pod":
+        if config.get("symmetric") or config.get("branch_dropout"):
+            raise ValueError("POD configurations support neither symmetry nor dropout")
         return PODDeepONet(config["width"], config["depth"], config["rank"])
-    return DeepONet(config["features"], config["style"], config["width"], config["depth"], config["rank"],
-                    config.get("fourier_scale", 1.0), seed=seed)
+    model = DeepONet(config["features"], config["style"], config["width"], config["depth"], config["rank"],
+                     config.get("fourier_scale", 1.0), seed=seed, branch_dropout=config.get("branch_dropout", 0.),
+                     rank_scale=config.get("rank_scale", True), symmetric=config.get("symmetric", False))
+    if model.symmetric:
+        if mean is None:
+            raise ValueError("A symmetric model needs the field mean and std")
+        model.set_standardization(mean, std)
+    return model
 
 
 def predict_standardized(model, batch):
@@ -254,6 +324,14 @@ def predict_standardized(model, batch):
     b = len(batch["x"])
     out = model(batch["x"], grid_coordinates(batch))
     return out.reshape(b, 2, 64, 128)
+
+
+def predict_pixels(model, batch, index):
+    """(B, 2, P) standardized prediction at flat pixel indices index (B, P) of each design's grid."""
+    if isinstance(model, PODDeepONet):
+        return model(batch["x"]).gather(2, index[:, None].expand(-1, 2, -1))
+    coords = grid_coordinates(batch).gather(1, index[..., None].expand(-1, -1, 2))
+    return model(batch["x"], coords)
 
 
 def to_field(standardized, batch, mean, std, clamp=True):

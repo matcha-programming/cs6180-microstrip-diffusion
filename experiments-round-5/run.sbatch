@@ -10,9 +10,9 @@
 # Usage, from this directory:
 #   sbatch run.sbatch train CONFIG
 #   sbatch --time=00:30:00 run.sbatch evaluate CONFIG SPLIT
-#   sbatch --time=00:20:00 run.sbatch choose
-# CONFIG is a key of common.CONFIGS (plain-small, plain, fourier, geometry, geometry-modified,
-# geometry-large, pod). SPLIT is test or test_extrap.
+#   sbatch --time=00:20:00 run.sbatch choose [SCREEN]     (round5, the default, or round5b)
+# CONFIG is a key of common.CONFIGS: the Round 5 screen (plain-small, plain, fourier, geometry,
+# geometry-modified, geometry-large, pod) or the Round 5b screen (5b-*). SPLIT is test or test_extrap.
 # Required: MICROSTRIP_PYTHON (CUDA environment) and DEEPONET_ROOT (output root on scratch).
 # Optional: DEEPONET_SEED (training seed, default 6180), MICROSTRIP_DATA, DEEPONET_RESUME=1,
 # DEEPONET_MAX_HOURS (cumulative training-time cap in hours, default 7; raise it to resume a run
@@ -36,7 +36,7 @@ case "${1:?stage: train CONFIG | evaluate CONFIG SPLIT | choose}" in
     exec "${PY}" -u evaluate.py --run "${ROOT_OUT}/${2:?config}-seed${SEED}" --split "${3:?split}" --data "${DATA}" \
       --output "${ROOT_OUT}/eval-${2}-${3}${SUFFIX}" ;;
   choose)
-    exec "${PY}" -u choose.py --root "${ROOT_OUT}" ${DEEPONET_ALLOW_MISSING:+--allow-missing} ;;
+    exec "${PY}" -u choose.py --root "${ROOT_OUT}" --screen "${2:-round5}" ${DEEPONET_ALLOW_MISSING:+--allow-missing} ;;
   *)
     echo "unknown stage: $1" >&2; exit 2 ;;
 esac

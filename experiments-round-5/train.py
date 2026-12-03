@@ -20,14 +20,43 @@ import h5py
 import numpy as np
 import torch
 
-from common import (CONFIGS, DEFAULT_DATA, NAMES, X_HI, X_LO, GridData, Schedule, ScheduleSpec, build, dump, full_scores,
-                    predict_standardized, provenance, save_checkpoint, setup, sha, sync, tensors, validation_mse)
+from common import (CONFIGS, DEFAULT_DATA, NAMES, TRAINING_KEYS, X_HI, X_LO, GridData, Schedule, ScheduleSpec, build, dump,
+                    full_scores, predict_pixels, predict_standardized, provenance, save_checkpoint, setup, sha, sync,
+                    tensors, validation_mse)
 
 
 def check_scaling(path):
     with h5py.File(path, "r") as f:
         if "x_lo" in f.attrs and not (np.allclose(f.attrs["x_lo"], X_LO) and np.allclose(f.attrs["x_hi"], X_HI)):
             raise ValueError("Dataset input scaling differs from the constants used for trace geometry")
+
+
+def train_panel(data, count):
+    """Fixed training designs scored like validation each epoch, to measure the generalization gap."""
+    rows = data.splits["train"]
+    chosen = np.random.default_rng(9137).choice(rows, min(count, len(rows)), replace=False)
+    return rows[np.isin(rows, chosen)]
+
+
+@torch.no_grad()
+def mirror_residual(data, rows):
+    """Relative size of the part of the training fields that breaks the y-mirror symmetry.
+
+    Returns None if the y grids are not mirror-symmetric (the symmetric model then refuses to run).
+    """
+    y = data.gpu["y_over_h"][torch.as_tensor(data.local(rows), device=data.device)]
+    if (y + y.flip(-1)).abs().max() > 1e-4:
+        return None
+    broken = {"E_y": 0., "E_z": 0.}
+    total = {"E_y": 0., "E_z": 0.}
+    for start in range(0, len(rows), 256):
+        u = data.batch(rows[start:start + 256])["u"].double()
+        mirrored = u.flip(-1)
+        broken["E_y"] += float((u[:, 0] + mirrored[:, 0]).square().sum() / 4)
+        broken["E_z"] += float((u[:, 1] - mirrored[:, 1]).square().sum() / 4)
+        total["E_y"] += float(u[:, 0].square().sum())
+        total["E_z"] += float(u[:, 1].square().sum())
+    return {k: (broken[k] / total[k]) ** .5 for k in broken}
 
 
 def main(argv=None):
@@ -44,6 +73,9 @@ def main(argv=None):
     parser.add_argument("--max-train-hours", type=float, default=7.0)
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--seed", type=int, default=6180)
+    parser.add_argument("--pixels", type=int, default=0, help="Training-loss pixels sampled per design and step; 0 = all")
+    parser.add_argument("--weight-decay", type=float, default=0.)
+    parser.add_argument("--train-panel", type=int, default=881, help="Training designs scored every epoch")
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cuda")
     parser.add_argument("--smoke", action="store_true")
     args = parser.parse_args(argv)
@@ -52,6 +84,9 @@ def main(argv=None):
     if args.schedule == "constant":
         args.warmup_epochs = 0
     net = dict(CONFIGS[args.config])
+    for key in TRAINING_KEYS:  # configuration values override the command-line defaults
+        if key in net:
+            setattr(args, key, net.pop(key))
     if args.smoke:
         args.epochs, args.batch_size = 2, 2
         net.update(width=16, depth=2, rank=min(net["rank"], 3))
@@ -71,15 +106,19 @@ def main(argv=None):
     warmup = 0 if args.schedule == "constant" else min(args.warmup_epochs * steps_per_epoch, max_updates - 2)
     scheduler = Schedule(ScheduleSpec(args.schedule, max_updates, warmup, args.lr, args.min_lr))
 
-    model = build(net, seed=args.seed).to(device)
+    model = build(net, seed=args.seed, mean=field_mean, std=field_std).to(device)
     if net["style"] == "pod":
         train = data.batch(data.splits["train"])
         standardized = ((train["u"] - mean) / std) * (~train["mask"])[:, None]
         scale = model.fit_basis(standardized.reshape(len(standardized), 2, -1))
         del train, standardized
     ema = copy.deepcopy(model).eval().requires_grad_(False)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     val_rows = data.splits["val"]
+    panel = train_panel(data, args.train_panel)
+    symmetry = mirror_residual(data, data.splits["train"])
+    if net.get("symmetric") and symmetry is None:
+        raise ValueError("The y grids are not mirror-symmetric; the symmetric model does not apply")
     config = {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}
     config.update({
         "experiment": "deeponet-" + args.config, "network": net, "schedule_config": asdict(scheduler.spec),
@@ -87,8 +126,12 @@ def main(argv=None):
         "smoke_test_only": args.smoke, "field_mean": field_mean.tolist(), "field_std": field_std.tolist(),
         "normalization_fit": "valid training pixels only", "data_sha256": sha(args.data),
         "split_hashes": data.split_hashes(),
-        "objective": "masked MSE on the channel-standardized field over every valid pixel",
-        "precision": "float32", "ema_decay": .999, "gradient_clip": 1.0, "weight_decay": 0.,
+        "objective": ("masked MSE on the channel-standardized field over every valid pixel" if not args.pixels else
+                      f"masked MSE on the channel-standardized field over {args.pixels} pixels per design and step, "
+                      "sampled uniformly with replacement (masked samples carry zero weight)"),
+        "precision": "float32", "ema_decay": .999, "gradient_clip": 1.0,
+        "train_panel_rows": [int(r) for r in panel],
+        "training_field_mirror_residual": symmetry,
         "selection": "global masked field MSE (clipped to [-1, 1], masked pixels zero) on all validation designs, every epoch",
         **provenance(device)})
     if net["style"] == "pod":
@@ -139,7 +182,13 @@ def main(argv=None):
                 batch = data.batch(order[start:start + args.batch_size])
                 valid = (~batch["mask"])[:, None]
                 target = ((batch["u"] - mean) / std) * valid
-                error = (predict_standardized(model, batch) - target).square() * valid
+                if args.pixels:
+                    index = torch.randint(64 * 128, (len(target), args.pixels), device=device)
+                    valid = valid.flatten(2).gather(2, index[:, None])
+                    target = target.flatten(2).gather(2, index[:, None].expand(-1, 2, -1))
+                    error = (predict_pixels(model, batch, index) - target).square() * valid
+                else:
+                    error = (predict_standardized(model, batch) - target).square() * valid
                 loss = error.sum() / (valid.sum() * 2).clamp_min(1)
                 if not torch.isfinite(loss):
                     raise RuntimeError("Non-finite training loss")
@@ -157,7 +206,8 @@ def main(argv=None):
                     break
             value = validation_mse(ema, data, val_rows, mean, std)
             row = {"epoch": epoch, "updates": scheduler.completed, "train_loss": float(np.mean(losses)),
-                   "lr_first": lrs[0], "lr_last": lrs[-1], "validation_mse": value}
+                   "lr_first": lrs[0], "lr_last": lrs[-1], "validation_mse": value,
+                   "train_panel_mse": validation_mse(ema, data, panel, mean, std)}
             if value < best:
                 best = value
                 save_checkpoint(args.output / "best.pt", weights(epoch, value))

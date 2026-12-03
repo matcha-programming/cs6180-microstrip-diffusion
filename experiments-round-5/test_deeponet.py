@@ -104,7 +104,59 @@ class DeepONetTests(unittest.TestCase):
 
     def test_every_config_builds(self):
         for name, config in CONFIGS.items():
-            self.assertGreater(sum(p.numel() for p in build(config).parameters()), 0, name)
+            model = build(config, mean=np.zeros(2), std=np.ones(2))
+            self.assertGreater(sum(p.numel() for p in model.parameters()), 0, name)
+
+    def test_first_screen_checkpoints_keep_their_layout(self):
+        # Round 5b options must not rename parameters of the first-screen networks.
+        model = build(CONFIGS["plain"])
+        keys = set(model.state_dict())
+        self.assertIn("branch.8.weight", keys)
+        self.assertFalse(any("symmetry" in k for k in keys))
+        self.assertEqual(keys, set(DeepONet("plain", width=256, depth=4, rank=128).state_dict()))
+
+    def test_symmetric_model_obeys_the_mirror_symmetry_in_field_units(self):
+        torch.manual_seed(1)
+        mean, std = np.array([.03, -.2]), np.array([.05, .13])
+        model = DeepONet("geometry", width=16, depth=2, rank=4, symmetric=True)
+        model.set_standardization(mean, std)
+        x = torch.rand(3, 4) * 2 - 1
+        coords = torch.rand(3, 50, 2) * torch.tensor([12., 8.]) - torch.tensor([6., 0.])
+        m, s = torch.tensor(mean, dtype=torch.float32)[:, None], torch.tensor(std, dtype=torch.float32)[:, None]
+        field = model(x, coords) * s + m
+        mirrored = model(x, coords * torch.tensor([-1., 1.])) * s + m
+        self.assertTrue(torch.allclose(field[:, 0], -mirrored[:, 0], atol=1e-6))
+        self.assertTrue(torch.allclose(field[:, 1], mirrored[:, 1], atol=1e-6))
+        with self.assertRaises(RuntimeError):
+            DeepONet("plain", width=8, depth=1, rank=2, symmetric=True)(x, coords)
+
+    def test_rank_scale_and_dropout(self):
+        torch.manual_seed(2)
+        a = DeepONet("plain", width=8, depth=2, rank=16, branch_dropout=.5)
+        b = DeepONet("plain", width=8, depth=2, rank=16, rank_scale=False)
+        b.load_state_dict({k.replace("branch.6", "branch.4").replace("branch.3", "branch.2"): v
+                           for k, v in a.state_dict().items()})
+        x, coords = torch.rand(2, 4), torch.rand(2, 7, 2)
+        a.eval()
+        self.assertTrue(torch.equal(a(x, coords), a(x, coords)))  # dropout is off in eval mode
+        bias = a.bias[None, :, None]
+        self.assertTrue(torch.allclose((b(x, coords) - bias), (a(x, coords) - bias) * 4, atol=1e-5))
+
+    def test_mirror_residual_detects_symmetric_fields(self):
+        from train import mirror_residual
+        from common import GridData
+        path = self.root / "symmetric.h5"
+        fixture(path)
+        with h5py.File(path, "r+") as f:
+            u = f["u"][:]
+            u[:, 0] = (u[:, 0] - u[:, 0, :, ::-1]) / 2
+            u[:, 1] = (u[:, 1] + u[:, 1, :, ::-1]) / 2
+            f["u"][...] = u
+        data = GridData(path, ("train", "val"), "cpu")
+        residual = mirror_residual(data, data.splits["train"])
+        self.assertLess(max(residual.values()), 1e-6)
+        data = GridData(self.data, ("train", "val"), "cpu")
+        self.assertGreater(min(mirror_residual(data, data.splits["train"]).values()), .1)
 
     def test_end_to_end_smoke_for_every_config(self):
         for name in CONFIGS:
@@ -114,6 +166,12 @@ class DeepONetTests(unittest.TestCase):
                             "--smoke"])
                 validation = json.loads((run / "validation.json").read_text())
                 self.assertEqual(json.loads((run / "complete.json").read_text())["status"], "complete")
+                history = [json.loads(l) for l in (run / "history.jsonl").read_text().splitlines()]
+                self.assertTrue(np.isfinite(history[-1]["train_panel_mse"]))
+                config = json.loads((run / "config.json").read_text())
+                self.assertEqual(config["pixels"], CONFIGS[name].get("pixels", 0))
+                self.assertEqual(config["weight_decay"], CONFIGS[name].get("weight_decay", 0.))
+                self.assertFalse(set(config["network"]) & {"pixels", "weight_decay", "epochs"})
                 self.assertTrue(np.isfinite(validation["scores"]["masked_mse_global"]))
                 out = self.root / f"eval-{name}"
                 evaluate.main(["--run", str(run), "--split", "test_extrap", "--data", str(self.data),

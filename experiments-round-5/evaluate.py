@@ -48,7 +48,7 @@ def main(argv=None):
     data = GridData(args.data, (args.split,), device)
     rows = data.splits[args.split]
     mean, std = tensors(np.array(config["field_mean"], np.float32), np.array(config["field_std"], np.float32), device)
-    model = build(config["network"], seed=config["seed"]).to(device)
+    model = build(config["network"], seed=config["seed"], mean=config["field_mean"], std=config["field_std"]).to(device)
     chosen = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
     model.load_state_dict(chosen["model"])
     model.eval()

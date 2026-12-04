@@ -17,7 +17,8 @@
 # Optional: RESIDUAL_SEED (training seed, default 6180), RESIDUAL_SAMPLER (diffusion evaluation
 # sampler: original or recompute-eps), RESIDUAL_STEPS (sampler-step override for a generative
 # arm's evaluation; an ablation), RESIDUAL_BASE_WIDTH (U-Net base width, default 36; the output
-# directory gets a -w<width> suffix when set), MICROSTRIP_DATA, RESIDUAL_RESUME=1.
+# directory gets a -w<width> suffix when set), RESIDUAL_FRACTION (train on that fraction of the
+# training designs with the same update budget; suffix -f<fraction>), MICROSTRIP_DATA, RESIDUAL_RESUME=1.
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR:?Submit from experiments-round-4}"
 export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1
@@ -34,6 +35,7 @@ SUFFIX=""
 WIDTH_ARGS=()
 RUN_TAG=""
 if [[ -n "${RESIDUAL_BASE_WIDTH:-}" ]]; then WIDTH_ARGS=(--base "${RESIDUAL_BASE_WIDTH}"); RUN_TAG="-w${RESIDUAL_BASE_WIDTH}"; fi
+if [[ -n "${RESIDUAL_FRACTION:-}" ]]; then WIDTH_ARGS+=(--train-fraction "${RESIDUAL_FRACTION}"); RUN_TAG="${RUN_TAG}-f${RESIDUAL_FRACTION}"; fi
 mkdir -p "${ROOT_OUT}"
 nvidia-smi > "${ROOT_OUT}/gpu-${SLURM_JOB_ID}.txt"
 case "${1:?stage: base | train ARM | evaluate ARM SPLIT}" in

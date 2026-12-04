@@ -167,6 +167,18 @@ class ResidualTests(unittest.TestCase):
         self.assertEqual(json.loads((self.root / "run-single/config.json").read_text())["parameters"],
                          sum(p.numel() for p in make_model("paired", 8).parameters()))
 
+    def test_train_fraction_keeps_the_update_budget(self):
+        run = self.root / "run-single-half"
+        train.main(["--arm", "single", "--data", str(self.data), "--base-predictions", str(self.base),
+                    "--output", str(run), "--device", "cpu", "--smoke", "--train-fraction", "0.5"])
+        config = json.loads((run / "config.json").read_text())
+        self.assertEqual((config["train_designs"], config["validation_interval_epochs"], config["max_updates"]), (2, 2, 4))
+        rows = [json.loads(l) for l in (run / "history.jsonl").read_text().splitlines() if "updates" in l]
+        self.assertEqual([r["epoch"] for r in rows], [1, 2, 3, 4])
+        self.assertEqual([r["field"] is not None for r in rows], [False, True, False, True])
+        self.assertEqual(json.loads((run / "complete.json").read_text())["status"], "complete")
+        self.assertEqual(train.subset_rows(np.arange(8), .5).tolist(), sorted(train.subset_rows(np.arange(8), .5)))
+
     def test_steps_override_is_recorded_and_restricted(self):
         run = self.root / "run-steps"
         train.main(["--arm", "diffusion", "--data", str(self.data), "--base-predictions", str(self.base),

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 from dataclasses import asdict
 import json
 import math
@@ -20,7 +21,7 @@ import h5py
 import numpy as np
 import torch
 
-from common import (CONFIGS, DEFAULT_DATA, NAMES, TRAINING_KEYS, X_HI, X_LO, GridData, Schedule, ScheduleSpec, build, dump,
+from common import (CONFIGS, DEFAULT_DATA, NAMES, TRAINING_KEYS, subset_rows, X_HI, X_LO, GridData, Schedule, ScheduleSpec, build, dump,
                     full_scores, predict_pixels, predict_standardized, provenance, save_checkpoint, setup, sha, sync,
                     tensors, validation_mse)
 
@@ -76,6 +77,9 @@ def main(argv=None):
     parser.add_argument("--pixels", type=int, default=0, help="Training-loss pixels sampled per design and step; 0 = all")
     parser.add_argument("--weight-decay", type=float, default=0.)
     parser.add_argument("--train-panel", type=int, default=881, help="Training designs scored every epoch")
+    parser.add_argument("--train-fraction", type=float, default=1.0,
+                        help="Train on a fixed nested subset of the training designs with the same update budget")
+    parser.add_argument("--validation-interval", type=int, help="Validate every N epochs (default round(1 / train-fraction))")
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cuda")
     parser.add_argument("--smoke", action="store_true")
     args = parser.parse_args(argv)
@@ -98,12 +102,17 @@ def main(argv=None):
     device = setup(args.seed, args.device)
     data = GridData(args.data, ("train", "val"), device)
     if args.smoke:
-        data.splits = {k: v[:4] for k, v in data.splits.items()}
+        data.splits = data.fields.splits = {k: v[:4] for k, v in data.splits.items()}
+    if not 0 < args.train_fraction <= 1:
+        parser.error("--train-fraction must be in (0, 1]")
+    # The update budget is that of the full training split, so a smaller subset gets more epochs.
+    full_steps = math.ceil(len(data.splits["train"]) / args.batch_size)
+    data.splits["train"] = subset_rows(data.splits["train"], args.train_fraction)
+    interval = args.validation_interval or max(1, round(1 / args.train_fraction))
     field_mean, field_std = data.statistics()
     mean, std = tensors(field_mean, field_std, device)
-    steps_per_epoch = math.ceil(len(data.splits["train"]) / args.batch_size)
-    max_updates = steps_per_epoch * args.epochs
-    warmup = 0 if args.schedule == "constant" else min(args.warmup_epochs * steps_per_epoch, max_updates - 2)
+    max_updates = full_steps * args.epochs
+    warmup = 0 if args.schedule == "constant" else min(args.warmup_epochs * full_steps, max_updates - 2)
     scheduler = Schedule(ScheduleSpec(args.schedule, max_updates, warmup, args.lr, args.min_lr))
 
     model = build(net, seed=args.seed, mean=field_mean, std=field_std).to(device)
@@ -131,6 +140,8 @@ def main(argv=None):
                       "sampled uniformly with replacement (masked samples carry zero weight)"),
         "precision": "float32", "ema_decay": .999, "gradient_clip": 1.0,
         "train_panel_rows": [int(r) for r in panel],
+        "train_designs": len(data.splits["train"]), "validation_interval_epochs": interval,
+        "train_subset_sha256": hashlib.sha256(np.asarray(data.splits["train"], np.int64).tobytes()).hexdigest(),
         "training_field_mirror_residual": symmetry,
         "selection": "global masked field MSE (clipped to [-1, 1], masked pixels zero) on all validation designs, every epoch",
         **provenance(device)})
@@ -177,7 +188,8 @@ def main(argv=None):
                 break
             model.train()
             order = np.random.permutation(data.splits["train"])
-            losses, lrs = [], []
+            if (epoch - 1) % interval == 0:
+                losses, lrs = [], []  # averaged over the epochs since the last validation
             for start in range(0, len(order), args.batch_size):
                 batch = data.batch(order[start:start + args.batch_size])
                 valid = (~batch["mask"])[:, None]
@@ -204,6 +216,9 @@ def main(argv=None):
                 losses.append(loss.item())
                 if scheduler.completed >= max_updates:
                     break
+            if epoch % interval and scheduler.completed < max_updates:
+                epoch += 1
+                continue
             value = validation_mse(ema, data, val_rows, mean, std)
             row = {"epoch": epoch, "updates": scheduler.completed, "train_loss": float(np.mean(losses)),
                    "lr_first": lrs[0], "lr_last": lrs[-1], "validation_mse": value,

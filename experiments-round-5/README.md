@@ -89,6 +89,14 @@ Outputs go to `$DEEPONET_ROOT/<config>-seed<seed>/` (config, history, `best.pt`,
 
 **Selection.** `choose.py --screen round5b` (or `sbatch run.sbatch choose round5b`) ranks the Round 5b runs by validation MSE and writes `choice-round5b.json`. Combinations of the helpful regularizers, and the confirmation seeds, follow from that ranking.
 
+## Round 5c: confirmation and data efficiency
+
+**First Round 5b results.** The training panel confirms the overfitting directly: by epoch 500 the large rung's validation MSE is 3.7 times its training-panel MSE. However, no regularizer improved the best validation MSE by more than a few percent (2.74–2.83e-5 for every large-rung variant). The medium rung matches the large one. Every model family, including the U-Net, stops near 2.6–2.8e-5. Separately, the training fields are not exactly mirror-symmetric, although the geometry is: about 2.2% of each channel's norm breaks the symmetry, comparable to the models' 2.9% relative error. One hypothesis is that the data carry an error floor that no model can learn away.
+
+**Confirmation (A).** `check_choice.py` takes the two frozen screen choices and names the one with the lower validation MSE as the overall DeepONet. The confirmation runs depend on it (`sbatch run.sbatch check CONFIG`). If the frozen choices do not support the configuration, the check fails and the dependent jobs never start. The chosen configuration is trained at seeds 6181 and 6182, and all three seeds are scored on both held-out splits.
+
+**Data efficiency (C).** If the error floor comes from the data rather than the models, the error should flatten as training data grows. The chosen DeepONet and the Round 4 single U-Net are therefore retrained on fixed nested subsets of 25% and 50% of the training designs (`DEEPONET_FRACTION`, or `RESIDUAL_FRACTION` in Round 4). Every run keeps the full-data update budget of 220,500 updates, so a smaller subset gets proportionally more epochs. Validation runs every round(1 / fraction) epochs, giving every run the same number of validation checks. Normalization statistics come from the subset only. The subsets come from one fixed permutation (seed 2026), so the 25% subset lies inside the 50% subset.
+
 ## Tests
 
 ```sh

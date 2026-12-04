@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 from dataclasses import asdict
 import json
 import math
@@ -29,6 +30,15 @@ from common import (DEFAULT_DATA, NAMES, Direct, Residual, ResidualData, Schedul
 
 GENERATIVE = ("diffusion", "flow", "flow-direct")
 FLOW = ("flow", "flow-direct")
+
+
+def subset_rows(rows, fraction, seed=2026):
+    """A fixed subset of the training rows. Subsets are nested: a smaller fraction is a prefix of the
+    same permutation, so 25% of the designs are contained in the 50% subset."""
+    if fraction >= 1:
+        return rows
+    order = np.random.default_rng(seed).permutation(rows)
+    return np.sort(order[:max(1, math.ceil(fraction * len(rows)))])
 
 
 @torch.inference_mode()
@@ -63,11 +73,15 @@ def main(argv=None):
     parser.add_argument("--min-lr", type=float, default=1e-6)
     parser.add_argument("--warmup-epochs", type=int, default=5)
     parser.add_argument("--epochs", type=int, default=500)
+    parser.add_argument("--train-fraction", type=float, default=1.0,
+                        help="Train on a fixed nested subset of the training designs with the same update budget")
+    parser.add_argument("--validation-interval", type=int,
+                        help="Deterministic arms: validate every N epochs (default round(1 / train-fraction))")
     parser.add_argument("--max-train-hours", type=float, default=6.5)
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--base", type=int, default=36)
     parser.add_argument("--seed", type=int, default=6180)
-    parser.add_argument("--field-interval", type=int, default=20, help="Generative arms only; deterministic arms validate every epoch")
+    parser.add_argument("--field-interval", type=int, default=20, help="Generative arms only; deterministic arms use --validation-interval")
     parser.add_argument("--validation-count", type=int, default=128, help="Generative field-selection panel size")
     parser.add_argument("--field-steps", type=int, default=50)
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cuda")
@@ -88,15 +102,20 @@ def main(argv=None):
     data = ResidualData(args.data, args.base_predictions)
     if args.smoke:
         data.splits = {k: v[:4] for k, v in data.splits.items()}
+    if not 0 < args.train_fraction <= 1:
+        parser.error("--train-fraction must be in (0, 1]")
+    # The update budget is that of the full training split, so a smaller subset gets more epochs.
+    full_steps = math.ceil(len(data.splits["train"]) / args.batch_size)
+    data.splits["train"] = subset_rows(data.splits["train"], args.train_fraction)
+    interval = args.validation_interval or max(1, round(1 / args.train_fraction))
     field_mean, field_std = data.statistics("field")
     residual_mean, residual_std = data.statistics("residual")
     transform = Residual(*tensors(field_mean, field_std, device), *tensors(residual_mean, residual_std, device))
     if args.arm == "flow-direct":
         transform = Direct(*tensors(field_mean, field_std, device))
     panel = validation_rows(data, args.validation_count) if args.arm in GENERATIVE else data.splits["val"]
-    steps_per_epoch = math.ceil(len(data.splits["train"]) / args.batch_size)
-    max_updates = steps_per_epoch * args.epochs
-    warmup = 0 if args.schedule == "constant" else min(args.warmup_epochs * steps_per_epoch, max_updates - 2)
+    max_updates = full_steps * args.epochs
+    warmup = 0 if args.schedule == "constant" else min(args.warmup_epochs * full_steps, max_updates - 2)
     scheduler = Schedule(ScheduleSpec(args.schedule, max_updates, warmup, args.lr, args.min_lr))
 
     model = (make_model("paired", args.base) if args.arm == "single"
@@ -107,6 +126,8 @@ def main(argv=None):
     config = {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}
     config.update({
         "experiment": "residual-4r-" + args.arm, "schedule_config": asdict(scheduler.spec), "max_updates": max_updates,
+        "train_designs": len(data.splits["train"]), "validation_interval_epochs": interval,
+        "train_subset_sha256": hashlib.sha256(np.asarray(data.splits["train"], np.int64).tobytes()).hexdigest(),
         "parameters": sum(p.numel() for p in model.parameters()), "smoke_test_only": args.smoke,
         "field_mean": field_mean.tolist(), "field_std": field_std.tolist(),
         "residual_mean": residual_mean.tolist(), "residual_std": residual_std.tolist(),
@@ -228,7 +249,8 @@ def main(argv=None):
                 if row["validation_noise_mse"] < best_noise:
                     best_noise = row["validation_noise_mse"]
                     save_checkpoint(args.output / "best-noise.pt", weights(epoch))
-            if args.arm not in GENERATIVE or epoch % args.field_interval == 0 or scheduler.completed >= max_updates:
+            due = epoch % (args.field_interval if args.arm in GENERATIVE else interval) == 0
+            if due or scheduler.completed >= max_updates:
                 row["field"] = field_scores(predictor(ema), data, panel, device, args.batch_size)
                 if row["field"]["masked_mse_global"] < best_field:
                     best_field = row["field"]["masked_mse_global"]
@@ -237,12 +259,13 @@ def main(argv=None):
             row["total_train_seconds"] = elapsed + time.perf_counter() - begin
             history.write(json.dumps(row, allow_nan=False) + "\n")
             print("RESIDUAL_EPOCH", json.dumps(row), flush=True)
-            save_checkpoint(args.output / "last.pt", {
-                "model": model.state_dict(), "ema": ema.state_dict(), "optimizer": optimizer.state_dict(),
-                "scheduler": scheduler.state_dict(), "config": config, "epoch": epoch, "best_field": best_field,
-                "best_noise": best_noise, "elapsed": row["total_train_seconds"], "numpy_rng": np.random.get_state(),
-                "torch_rng": torch.get_rng_state(),
-                "cuda_rng": torch.cuda.get_rng_state_all() if device.type == "cuda" else []})
+            if interval == 1 or due or scheduler.completed >= max_updates:  # subsets: save with validation
+                save_checkpoint(args.output / "last.pt", {
+                    "model": model.state_dict(), "ema": ema.state_dict(), "optimizer": optimizer.state_dict(),
+                    "scheduler": scheduler.state_dict(), "config": config, "epoch": epoch, "best_field": best_field,
+                    "best_noise": best_noise, "elapsed": row["total_train_seconds"], "numpy_rng": np.random.get_state(),
+                    "torch_rng": torch.get_rng_state(),
+                    "cuda_rng": torch.cuda.get_rng_state_all() if device.type == "cuda" else []})
             epoch += 1
 
     duration = elapsed + time.perf_counter() - begin

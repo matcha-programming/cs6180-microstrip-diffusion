@@ -193,6 +193,45 @@ class DeepONetTests(unittest.TestCase):
                     "--smoke", "--resume"])
         self.assertEqual(json.loads((run / "validation.json").read_text())["best_sha256"], before)
 
+    def test_subsets_are_nested_and_fixed(self):
+        from common import subset_rows
+        rows = np.arange(100, 900)
+        quarter, half = subset_rows(rows, .25), subset_rows(rows, .5)
+        self.assertEqual((len(quarter), len(half)), (200, 400))
+        self.assertTrue(np.isin(quarter, half).all())
+        self.assertTrue(np.array_equal(quarter, subset_rows(rows, .25)))
+        self.assertIs(subset_rows(rows, 1.), rows)
+
+    def test_train_fraction_keeps_the_update_budget(self):
+        run = self.root / "fraction"
+        train.main(["--config", "plain-small", "--data", str(self.data), "--output", str(run), "--device", "cpu",
+                    "--smoke", "--train-fraction", "0.5"])
+        config = json.loads((run / "config.json").read_text())
+        self.assertEqual(config["train_designs"], 2)
+        self.assertEqual(config["validation_interval_epochs"], 2)
+        self.assertEqual(config["max_updates"], 4)  # 4 training designs, batch 2, 2 epochs: unchanged
+        rows = [json.loads(l) for l in (run / "history.jsonl").read_text().splitlines() if "updates" in l]
+        self.assertEqual([r["epoch"] for r in rows], [2, 4])
+        self.assertEqual(rows[-1]["updates"], 4)
+        self.assertTrue(set(config["train_panel_rows"]) <= set(range(4)))
+        self.assertEqual(json.loads((run / "complete.json").read_text())["status"], "complete")
+        evaluate.main(["--run", str(run), "--split", "test", "--data", str(self.data), "--output",
+                       str(self.root / "eval-fraction"), "--device", "cpu", "--allow-smoke"])
+
+    def test_check_choice_confirms_only_the_overall_winner(self):
+        import check_choice
+        root = self.root / "choices"
+        root.mkdir()
+        def write(name, config, mse):
+            row = {"config": config, "parameters": 10, "validation_masked_mse_global": mse, "validation_relative_l2": .03}
+            (root / name).write_text(json.dumps({"chosen": config, "ranking": [row]}))
+        write("choice.json", "geometry-large", 2.571e-5)
+        write("choice-round5b.json", "5b-wd1e-2", 2.738e-5)
+        check_choice.main(["--root", str(root), "--expect", "geometry-large"])
+        self.assertEqual(json.loads((root / "choice-overall.json").read_text())["chosen"], "geometry-large")
+        with self.assertRaises(SystemExit):
+            check_choice.main(["--root", str(root), "--expect", "5b-wd1e-2"])
+
     def test_training_never_loads_held_out_targets(self):
         run = self.root / "split-check"
         train.main(["--config", "plain-small", "--data", str(self.data), "--output", str(run), "--device", "cpu", "--smoke"])

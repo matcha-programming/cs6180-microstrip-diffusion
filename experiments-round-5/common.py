@@ -99,6 +99,15 @@ class GridData:
         return self.fields.split_hashes()
 
 
+def subset_rows(rows, fraction, seed=2026):
+    """A fixed subset of the training rows. Subsets are nested: a smaller fraction is a prefix of the
+    same permutation, so 25% of the designs are contained in the 50% subset. Same rule as Round 4."""
+    if fraction >= 1:
+        return rows
+    order = np.random.default_rng(seed).permutation(rows)
+    return np.sort(order[:max(1, math.ceil(fraction * len(rows)))])
+
+
 def raw_design(x):
     """Undo the dataset's [-1, 1] scaling: returns h (mm), w/h, t (mm), eps_r."""
     lo, hi = x.new_tensor(X_LO), x.new_tensor(X_HI)

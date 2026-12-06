@@ -97,10 +97,24 @@ Outputs go to `$DEEPONET_ROOT/<config>-seed<seed>/` (config, history, `best.pt`,
 
 **Data efficiency (C).** If the error floor comes from the data rather than the models, the error should flatten as training data grows. The chosen DeepONet and the Round 4 single U-Net are therefore retrained on fixed nested subsets of 25% and 50% of the training designs (`DEEPONET_FRACTION`, or `RESIDUAL_FRACTION` in Round 4). Every run keeps the full-data update budget of 220,500 updates, so a smaller subset gets proportionally more epochs. Validation runs every round(1 / fraction) epochs, giving every run the same number of validation checks. Normalization statistics come from the subset only. The subsets come from one fixed permutation (seed 2026), so the 25% subset lies inside the 50% subset.
 
+## Symmetry analysis: is there a data floor?
+
+The geometry is mirror-symmetric, so the exact field has E_y odd and E_z even in y. The stored fields break this symmetry by about 2.2% of each channel's norm. Every DeepONet variant and the U-Net reach 2.7–2.9% test relative L2. Two further observations point to a floor in the data: cutting the training set to 10% raises the U-Net's test error by only 15%, and the built-in symmetric DeepONet has the lowest extrapolation error of all DeepONets.
+
+`symmetry.py` tests this hypothesis without training anything. It splits every field into its mirror-symmetric and antisymmetric parts and reports the following for each split:
+
+- **How large the antisymmetric part is.** The symmetrized truth, scored against the truth with the original metrics, gives the exact error of the best possible mirror-symmetric predictor. That is a lower bound for `5b-symmetric`.
+- **How each model's error divides** between the two parts.
+- **How much of the truth's antisymmetric part each model predicts.** A value near 0 means the asymmetry cannot be learned from the four design inputs. A value near 1 means it is systematic.
+- **The score of each model's symmetrized prediction.** This is a free test-time projection.
+- **The rank correlation across designs** between model error and data asymmetry.
+
+It reads only completed runs, with the same checks as `evaluate.py`, and writes one JSON file. `symmetry.sbatch` runs it on CPU for the three `geometry-large` seeds, `5b-ladder-l`, `5b-symmetric`, `plain`, `pod` and the three Round 4 single U-Net seeds.
+
 ## Tests
 
 ```sh
-python -m unittest test_deeponet.py -v
+python -m unittest test_deeponet.py test_symmetry.py -v
 ```
 
 The tests run on CPU with a synthetic fixture. They check that the input scaling inverts correctly, that the coordinate grid matches the field layout, that the geometry features locate the trace edges, corners and substrate, that POD modes are orthonormal, and that every configuration trains, validates and evaluates end to end. They also check that smoke runs are rejected for reporting and selection, that resume works, and that training cannot read test targets.

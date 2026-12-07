@@ -148,7 +148,7 @@ class ResidualTests(unittest.TestCase):
         self.assertTrue((a.masked_select(batch["mask"][:, None].expand_as(a)) == 0).all())
 
     def test_flow_and_single_arms_train_and_evaluate(self):
-        for arm in ("flow", "flow-direct", "single"):
+        for arm in ("flow", "flow-direct", "single", "single-symmetric"):
             run = self.root / f"run-{arm}"
             train.main(["--arm", arm, "--data", str(self.data), "--base-predictions", str(self.base),
                         "--output", str(run), "--device", "cpu", "--smoke"])
@@ -156,16 +156,39 @@ class ResidualTests(unittest.TestCase):
             self.assertEqual(config["arm"], arm)
             validation = json.loads((run / "validation.json").read_text())
             scores = validation["checkpoints"]["best-field"]["scores"]
-            self.assertEqual(sorted(scores), ["deterministic"] if arm == "single" else ["2", "3"])
+            self.assertEqual(sorted(scores), ["deterministic"] if arm.startswith("single") else ["2", "3"])
             out = self.root / f"eval-{arm}"
             evaluate.main(["--run", str(run), "--split", "test", "--data", str(self.data), "--base-predictions",
                            str(self.base), "--draws", "3", "--output", str(out), "--device", "cpu", "--allow-smoke"])
             metrics = json.loads((out / "metrics.json").read_text())
             self.assertTrue(np.isfinite(metrics["single_draw_mean"]["relative_l2"]))
-            self.assertEqual("ensembles" in metrics, arm != "single")
+            self.assertEqual("ensembles" in metrics, not arm.startswith("single"))
         # The single-network control has 4R's backbone and parameter count at the same width.
         self.assertEqual(json.loads((self.root / "run-single/config.json").read_text())["parameters"],
                          sum(p.numel() for p in make_model("paired", 8).parameters()))
+
+    def test_single_symmetric_predictions_obey_the_mirror_symmetry(self):
+        from common import mirror_symmetrize, predict_single
+        torch.manual_seed(5)
+        model = make_model("paired", 8)
+        with torch.no_grad():
+            model.output[-1].weight.normal_(0, .05)
+        data = ResidualData(self.data, self.base, allowed=("val",))
+        batch = data.batch(data.splits["val"], "cpu")
+        mean, std = tensors(np.array([.01, -.05], np.float32), np.array([.05, .13], np.float32), "cpu")
+        field = predict_single(model, batch, mean, std, symmetric=True)
+        self.assertTrue(torch.allclose(field[:, 0], -field[:, 0].flip(-1), atol=1e-6))
+        self.assertTrue(torch.allclose(field[:, 1], field[:, 1].flip(-1), atol=1e-6))
+        plain = predict_single(model, batch, mean, std)
+        self.assertFalse(torch.allclose(plain[:, 0], -plain[:, 0].flip(-1), atol=1e-6))
+        f = torch.randn(2, 2, 4, 6)
+        self.assertTrue(torch.allclose(mirror_symmetrize(mirror_symmetrize(f)), mirror_symmetrize(f)))
+        # The single arm's prediction is unchanged by the new option's default.
+        zeros = torch.zeros_like(batch["u"])
+        t = torch.zeros(len(zeros), dtype=torch.long)
+        with torch.inference_mode():  # as predict_single runs
+            expected = (model(zeros, t, batch["x"]) * std + mean).clamp(-1, 1).masked_fill(batch["mask"][:, None], 0)
+        self.assertTrue(torch.equal(plain, expected))
 
     def test_train_fraction_keeps_the_update_budget(self):
         run = self.root / "run-single-half"

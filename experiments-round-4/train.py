@@ -4,6 +4,8 @@
 --arm regression  Arm B: the same network, zero noisy planes and t = 0, predicting r directly.
 --arm flow        Arm C: residual flow matching (rectified flow) with the same network and condition.
 --arm single      Control: one position U-Net trained the 4R way (no base model) under this protocol.
+--arm single-symmetric  The single control with the mirror symmetry built in: the field-unit output is
+                  symmetrized (E_y odd, E_z even in y) before the loss and at prediction.
 --arm flow-direct Control for arm C: the same network and flow objective on the full field, with
                   zero condition planes, so the 4R base is never used.
 
@@ -25,11 +27,13 @@ import numpy as np
 import torch
 
 from common import (DEFAULT_DATA, NAMES, Direct, Residual, ResidualData, Schedule, ScheduleSpec, dump, field_scores, legacy,
-                    make_model, masked_epsilon_objective, predict_regression, predict_single, provenance, sample_flow,
-                    sample_residual, save_checkpoint, setup, sha, sync, tensors, validation_rows)
+                    make_model, masked_epsilon_objective, mirror_symmetric_rows, predict_regression, predict_single,
+                    provenance, sample_flow, sample_residual, save_checkpoint, setup, sha, single_output, sync, tensors,
+                    validation_rows)
 
 GENERATIVE = ("diffusion", "flow", "flow-direct")
 FLOW = ("flow", "flow-direct")
+SINGLE = ("single", "single-symmetric")
 
 
 def subset_rows(rows, fraction, seed=2026):
@@ -63,7 +67,7 @@ def noise_validation(model, data, transform, alpha, device, batch_size):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--arm", choices=["diffusion", "regression", "flow", "flow-direct", "single"], required=True)
+    parser.add_argument("--arm", choices=["diffusion", "regression", "flow", "flow-direct", *SINGLE], required=True)
     parser.add_argument("--data", default=DEFAULT_DATA)
     parser.add_argument("--base-predictions", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
@@ -107,6 +111,8 @@ def main(argv=None):
     # The update budget is that of the full training split, so a smaller subset gets more epochs.
     full_steps = math.ceil(len(data.splits["train"]) / args.batch_size)
     data.splits["train"] = subset_rows(data.splits["train"], args.train_fraction)
+    if args.arm == "single-symmetric" and not all(mirror_symmetric_rows(data, data.splits[s]) for s in ("train", "val")):
+        parser.error("single-symmetric needs mirror-symmetric y grids and masks")
     interval = args.validation_interval or max(1, round(1 / args.train_fraction))
     field_mean, field_std = data.statistics("field")
     residual_mean, residual_std = data.statistics("residual")
@@ -118,7 +124,7 @@ def main(argv=None):
     warmup = 0 if args.schedule == "constant" else min(args.warmup_epochs * full_steps, max_updates - 2)
     scheduler = Schedule(ScheduleSpec(args.schedule, max_updates, warmup, args.lr, args.min_lr))
 
-    model = (make_model("paired", args.base) if args.arm == "single"
+    model = (make_model("paired", args.base) if args.arm in SINGLE
              else legacy.ConditionalUNet(residual=True, base=args.base)).to(device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0)
@@ -135,7 +141,7 @@ def main(argv=None):
         "base_checkpoint_sha256": data.base_attrs["checkpoint_sha256"], "data_sha256": sha(args.data),
         "split_hashes": data.fields.split_hashes(), "selection_rows": [int(r) for r in panel],
         "network": ("experiments-round-2/support.py PositionUNet (the 4R backbone): 2 zero field planes + 2 fixed position planes"
-                    if args.arm == "single" else
+                    if args.arm in SINGLE else
                     "experiments/remaining/models.py ConditionalUNet(residual=True): input = 2 standardized field planes + 2 zero planes (no base)"
                     if args.arm == "flow-direct" else
                     "experiments/remaining/models.py ConditionalUNet(residual=True): input = 2 residual planes + 2 standardized 4R planes"),
@@ -143,7 +149,9 @@ def main(argv=None):
                       "regression": "masked MSE on the standardized residual; zero noisy planes, t = 0",
                       "flow": "masked velocity MSE, rectified flow x_t = (1-t) noise + t residual, t ~ U(0,1), time input t*999",
                       "flow-direct": "as flow, but on the standardized field with zero condition planes; base model unused",
-                      "single": "masked MSE on the standardized field; zero field planes, t = 0; base model unused"}[args.arm],
+                      "single": "masked MSE on the standardized field; zero field planes, t = 0; base model unused",
+                      "single-symmetric": "as single, but the field-unit output is mirror-symmetrized (E_y odd, E_z even in y) "
+                                          "before the loss and at prediction"}[args.arm],
         "precision": "float32", "ema_decay": .999, "gradient_clip": 1.0,
         "selection": ("global masked field MSE, fixed validation panel, draw seed 6180, field-steps sampler steps, every field-interval epochs"
                       if args.arm in GENERATIVE else "global masked field MSE on all validation designs, every epoch"),
@@ -177,8 +185,9 @@ def main(argv=None):
                                                             transform, alpha, steps)
         if args.arm in FLOW:
             return lambda batch, ids, seed: sample_flow(net, batch, ids, 6180 if seed is None else seed, transform, steps)
-        if args.arm == "single":
-            return lambda batch, ids, seed: predict_single(net, batch, transform.field_mean, transform.field_std)
+        if args.arm in SINGLE:
+            return lambda batch, ids, seed: predict_single(net, batch, transform.field_mean, transform.field_std,
+                                                           symmetric=args.arm == "single-symmetric")
         return lambda batch, ids, seed: predict_regression(net, batch, transform)
 
     def weights(at_epoch):
@@ -210,6 +219,13 @@ def main(argv=None):
                     zeros = torch.zeros_like(target)
                     t = torch.zeros(len(target), device=device, dtype=torch.long)
                     loss, _, _ = masked_epsilon_objective(model(zeros, t, batch["x"]), target, batch["mask"], alpha[t])
+                elif args.arm == "single-symmetric":
+                    valid = (~batch["mask"])[:, None]
+                    target = ((batch["u"] - transform.field_mean) / transform.field_std) * valid
+                    output = (single_output(model, batch, transform.field_mean, transform.field_std, symmetric=True)
+                              - transform.field_mean) / transform.field_std
+                    t = torch.zeros(len(target), device=device, dtype=torch.long)
+                    loss, _, _ = masked_epsilon_objective(output, target, batch["mask"], alpha[t])
                 elif args.arm in FLOW:
                     valid = (~batch["mask"])[:, None]
                     noise = torch.randn_like(target) * valid

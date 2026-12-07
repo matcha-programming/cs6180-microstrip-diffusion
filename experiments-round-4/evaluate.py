@@ -69,7 +69,7 @@ def main(argv=None):
     arm = config["arm"]
     # The residual transform is kept for the zero-residual check; flow-direct samples through Direct.
     generator = Direct(transform.field_mean, transform.field_std) if arm == "flow-direct" else transform
-    model = (make_model("paired", config["base"]) if arm == "single"
+    model = (make_model("paired", config["base"]) if arm in ("single", "single-symmetric")
              else legacy.ConditionalUNet(residual=True, base=config["base"])).to(device)
     chosen = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
     model.load_state_dict(chosen["model"])
@@ -89,8 +89,8 @@ def main(argv=None):
             return sample_residual(model, batch, ids, seed, transform, alpha, steps, args.sampler)
         if arm in ("flow", "flow-direct"):
             return sample_flow(model, batch, ids, seed, generator, steps)
-        if arm == "single":
-            return predict_single(model, batch, transform.field_mean, transform.field_std)
+        if arm in ("single", "single-symmetric"):
+            return predict_single(model, batch, transform.field_mean, transform.field_std, symmetric=arm == "single-symmetric")
         return predict_regression(model, batch, transform)
     seeds = list(range(6180, 6180 + draws))
 
@@ -150,7 +150,7 @@ def main(argv=None):
         call()
     sync(device)
     result["batch_one_seconds_per_draw_excluding_base"] = (time.perf_counter() - t0) / 5
-    result["note_latency"] = ("Complete prediction; this control does not use the 4R base." if arm in ("single", "flow-direct")
+    result["note_latency"] = ("Complete prediction; this control does not use the 4R base." if arm in ("single", "single-symmetric", "flow-direct")
                               else "Excludes the 4R forward pass (precomputed); add 4R latency for a new design.")
     result.update(provenance(device))
     dump(args.output / "metrics.json", result)

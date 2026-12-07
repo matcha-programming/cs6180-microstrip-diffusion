@@ -221,13 +221,39 @@ def sample_flow(model, batch, sample_ids, seed, transform, steps):
     return transform.field(x, batch)
 
 
-@torch.inference_mode()
-def predict_single(model, batch, field_mean, field_std):
-    """Single-network control: the 4R recipe (position U-Net, zero field planes, t = 0), no base model."""
-    model.eval()
-    zeros = torch.zeros_like(batch["base"])
+PARITY = (-1., 1.)  # under y -> -y on the centred trace, E_y is odd and E_z is even
+
+
+def mirror_symmetrize(field):
+    """S f = (f + M f) / 2 in field units, where M flips the (mirror-symmetric) y grid and negates E_y."""
+    parity = field.new_tensor(PARITY)[None, :, None, None]
+    return (field + field.flip(-1) * parity) / 2
+
+
+def mirror_symmetric_rows(data, rows, tolerance=1e-4):
+    """True if every listed design has a mirror-symmetric y grid and mask."""
+    ids = data.local(rows)
+    y, mask = data.arrays["y_over_h"][ids], data.arrays["mask"][ids]
+    return bool(np.abs(y + y[:, ::-1]).max() <= tolerance and (mask == mask[..., ::-1]).all())
+
+
+def single_output(model, batch, field_mean, field_std, symmetric=False):
+    """Unclamped field-unit output of the single-network control (zero field planes, t = 0)."""
+    zeros = torch.zeros_like(batch["u"])
     t = torch.zeros(len(zeros), device=zeros.device, dtype=torch.long)
-    field = (model(zeros, t, batch["x"]) * field_std + field_mean).clamp(-1, 1)
+    field = model(zeros, t, batch["x"]) * field_std + field_mean
+    return mirror_symmetrize(field) if symmetric else field
+
+
+@torch.inference_mode()
+def predict_single(model, batch, field_mean, field_std, symmetric=False):
+    """Single-network control: the 4R recipe (position U-Net, zero field planes, t = 0), no base model.
+
+    With symmetric=True the field is mirror-symmetrized before clamping (the single-symmetric arm).
+    Clamping to [-1, 1] and the mirror-symmetric mask keep the symmetry.
+    """
+    model.eval()
+    field = single_output(model, batch, field_mean, field_std, symmetric).clamp(-1, 1)
     return field.masked_fill(batch["mask"][:, None], 0)
 
 

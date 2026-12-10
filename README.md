@@ -23,6 +23,11 @@ All five schedules in the [Round 3 learning-rate screen](results/round3/11802771
 | Round 4, control | Single U-Net, Round 3 training protocol, no base (3 seeds) | 2.54% | 0.69% | [round4](results/round4/) |
 | Round 4, arm A | Residual DDPM on frozen 4R, DDIM-20 (one draw; mean of 8 draws; 3 seeds) | 3.28% (2.62%) | 0.83% (0.64%) | [round4](results/round4/) |
 | Round 4, arm C | Residual flow matching on frozen 4R, Euler-20 (one draw; mean of 8 draws; 3 seeds) | 2.87% (**2.52%**) | 0.64% (**0.52%**) | [round4](results/round4/) |
+| Round 4, flow control | Flow matching on the field, no 4R base (one draw; mean of 8 draws; 3 seeds) | 3.61% (2.86%) | 1.14% (0.85%) | [round4](results/round4/) |
+| Round 4, symmetric control | Single U-Net with mirror symmetry built in (3 seeds) | 2.55% | 0.65% | [round4](results/round4/) |
+| Round 5, chosen | DeepONet, geometry trunk, 3.2M parameters (3 seeds) | 2.88% | 1.03% | [round5](results/round5/) |
+| Round 5b | DeepONet, plain trunk, 3.2M parameters (3 seeds) | 2.73% | 0.90% | [round5](results/round5/) |
+| Round 5b | DeepONet, plain trunk, mirror symmetry built in (3 seeds) | 2.68% | 0.68% | [round5](results/round5/) |
 
 **Round 4 (residual learning on top of 4R, three training seeds per arm).**
 
@@ -33,6 +38,16 @@ All five schedules in the [Round 3 learning-rate screen](results/round3/11802771
 - **The exception: flow on extrapolation.** Flow matching's conditional mean is about 35% better than regression in MSE, and one draw already beats every deterministic model (0.64% vs 0.69%).
 
 See [results/round4](results/round4/).
+
+**Round 5 (DeepONet under the Round 4 protocol) and the symmetry analysis.**
+
+- **Under the same protocol, DeepONet nearly matches the U-Net.** DeepONets with 0.5M parameters or more reach 2.65–3.14% test error (most 2.7–2.9%), against 5.76% for the Experiment 2 network; that 67K network itself stays near 9% under the new protocol, because it underfits. The configuration chosen on validation MSE (geometry trunk, 3.2M) scores 2.88% / 1.03%.
+- **Overfitting is real, but regularization does not help.** Larger DeepONets overfit (by epoch 500 the validation MSE is 3.7 times the training MSE), yet weight decay, dropout, a shorter schedule and more capacity all end within a few percent of each other on validation.
+- **Built-in mirror symmetry helps extrapolation.** It cuts DeepONet's extrapolation error by 25% (0.90% → 0.68%) and the U-Net's by 5%, with little change on test. Trained on 50% of the data, the symmetric DeepONet matches the unconstrained one trained on all of it on extrapolation (0.91% vs 0.90%).
+- **Part of the error is in the data.** The stored test fields break the mirror symmetry by 1.24% of their norm. The antisymmetric part of every model's error is about that large, no model predicts more than 6% of it, and per-design error tracks it (Spearman ρ = 0.96 for the U-Net).
+- **The flow-matching extrapolation gain needs the 4R base.** Flow matching on the field alone extrapolates worse (0.85% with 8 draws) than the regression U-Net.
+
+See [results/round5](results/round5/), [experiments-round-5](experiments-round-5/README.md) and the [poster](poster/).
 
 Among the earlier results (Experiments 1–6), the deterministic U-Net has the lowest overall field and edge errors. The plain DeepONet continuation reduced its original test error from 17.75% to 5.76%, showing that the original 100-epoch cutoff understated its performance. Against its matched diffusion control on the same P100, it needs about 10 ms per prediction versus 586 ms per diffusion draw. Averaging three diffusion draws improves accuracy but adds cost and does not close the field-error gap. Residual diffusion's three-draw average slightly improves extrapolation gradient error; the complete reports retain this tradeoff.
 
@@ -67,6 +82,7 @@ python results/round4/make_figures.py
 
 ## Reports and artifacts
 
+- [Round 5: DeepONet screen, capacity ladder, regularization, data efficiency and symmetry analysis](results/round5/)
 - [Round 4: residual U-Net, DDPM and flow matching on top of 4R, plus a single U-Net control, three seeds each, with figures](results/round4/)
 - [Round 3: confirmed selection and held-out evaluation, three training seeds](results/round3/final-12311626/)
 - [Round 3: confirmation runs at training seeds 6181/6182](results/round3/confirm-12143806/)

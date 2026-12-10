@@ -1,0 +1,20 @@
+{
+  "chosen": "geometry-large",
+  "criterion": "lowest global validation masked MSE among the frozen screen choices",
+  "screens": [
+    {
+      "screen": "round5",
+      "config": "geometry-large",
+      "parameters": 3160578,
+      "validation_masked_mse_global": 2.5707635759506363e-05,
+      "validation_relative_l2": 0.029944434466271763
+    },
+    {
+      "screen": "round5b",
+      "config": "5b-ladder-xl",
+      "parameters": 7355394,
+      "validation_masked_mse_global": 2.7166659401608766e-05,
+      "validation_relative_l2": 0.028947439979736467
+    }
+  ]
+}

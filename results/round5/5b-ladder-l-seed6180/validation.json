@@ -1,0 +1,17 @@
+{
+  "smoke_test_only": false,
+  "stop_reason": "updates",
+  "total_train_seconds": 8700.81053771684,
+  "updates": 220500,
+  "target_updates": 220500,
+  "best_epoch": 128,
+  "best_sha256": "abf1df75f610606690f7de7446894ae76c299896ec5ec067cd461ea5fbce9ac2",
+  "scores": {
+    "relative_l2": 0.029003591286219342,
+    "edge_relative_l2": 0.044928926431175395,
+    "gradient_relative_l2": 0.3627038772189387,
+    "masked_mse": 2.7857454363304862e-05,
+    "masked_mse_global": 2.7797050326695114e-05,
+    "designs": 881
+  }
+}

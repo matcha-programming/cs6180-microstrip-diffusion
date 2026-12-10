@@ -1,0 +1,76 @@
+{
+  "run": "/scratch/lyu.haor/round5/plain-small-seed6180",
+  "arm": "deeponet-plain-small",
+  "config": "plain-small",
+  "network": {
+    "features": "plain",
+    "style": "mlp",
+    "width": 128,
+    "depth": 2,
+    "rank": 64
+  },
+  "parameters": 67074,
+  "training_seed": 6180,
+  "split": "test_extrap",
+  "designs": 979,
+  "checkpoint_epoch": 500,
+  "checkpoint_sha256": "c3d5085c78bf1d0617bc035272106fe0221442ee5a0d5cb40d841dc2a5595d2c",
+  "smoke_test_only": false,
+  "summary": {
+    "relative_l2": {
+      "mean": 0.08972740555381872,
+      "median": 0.08822964131832123,
+      "std": 0.010288682569747477
+    },
+    "edge_relative_l2": {
+      "mean": 0.18518480165377335,
+      "median": 0.18277204036712646,
+      "std": 0.023180454841502055
+    },
+    "gradient_relative_l2": {
+      "mean": 0.6624243706312559,
+      "median": 0.6474141478538513,
+      "std": 0.06624480853460056
+    },
+    "masked_mse": {
+      "mean": 8.78896515818115e-05,
+      "median": 7.253730291267857e-05,
+      "std": 3.939141892642263e-05
+    },
+    "designs": 979
+  },
+  "single_draw_mean": {
+    "relative_l2": 0.08972740555381872,
+    "edge_relative_l2": 0.18518480165377335,
+    "gradient_relative_l2": 0.6624243706312559,
+    "masked_mse": 8.78896515818115e-05
+  },
+  "masked_mse_global": 8.78682864879973e-05,
+  "scoring_seconds": 2.961540301796049,
+  "batch_one_seconds_per_prediction": 0.00045489929616451266,
+  "note_latency": "Complete 64 x 128 prediction for one design, model only, warmed up and synchronized.",
+  "source_sha256": {
+    "experiments-round-2/draw_study.py": "3ccb32463d0bb6ac90e473e37f420ad5bb53fca86c8013e99f93eef1c3c73b1a",
+    "experiments-round-2/freeze_selection.py": "326ada796521887f07257ba4103779145c4d3c7a39177af9148f6d3848a2c6d8",
+    "experiments-round-2/report.py": "a5a291e87560f44484cc4fc1a3e0c75a795c41ce783c5491b0d64c270f173825",
+    "experiments-round-2/run.py": "9ce62175fd5b4b6630689b2abe265294dd541d79f4506d6a300984531eab3840",
+    "experiments-round-2/support.py": "595183e9f791d42a428ca20a4501e191f9199e11196c7d5efae430757d1c5e3d",
+    "experiments-round-2/test_round2.py": "7cd80e4ce6e8f38aa60cdc6bd9159960e0fb11e18e61b30e7862f00dcb83d95c",
+    "experiments-round-2/train.py": "bc8a5e9a503f2ed499db85e73ddba37a9fe17983664d9cb610b084cfd1d03b5d",
+    "experiments/remaining/models.py": "20f12aa865ea5df055c579c30fd1669486b73f0ac1e31917cb76fb3d755a1172",
+    "experiments/pca_gp/metric_utils.py": "2a01afdadd13a245218d3ceb080001731fd5eb9566c9fbfc71347df0b9dd5bb7",
+    "experiments-round-5/check_choice.py": "fdb29fac6c58ae4987f2aca336451f0134af1131f7c5a5f94f828ebaafde2499",
+    "experiments-round-5/choose.py": "615f9d8d0b404f46191add2092321c29a8e027df886e46d00aecd313f695edfd",
+    "experiments-round-5/common.py": "9b281f7a2556a0fe05b04564868f55f8a169f6a2f47891dce828c4614a28a80f",
+    "experiments-round-5/evaluate.py": "80794604a0db1d1ad9b288c83027c562114a98bc982ccbc2e58d0f7e0c48dfa3",
+    "experiments-round-5/test_deeponet.py": "5e6f95bc0f87478a2eee31fb0cffd8f1783228fff29326c8c529cf41f5996e03",
+    "experiments-round-5/train.py": "2d05768df17bcfba91ff2ad216e6d6b7529b3c949ebb0d475e94ab90e55578f5",
+    "experiments-round-3/schedules.py": "fc995eb8e8545344379fb3a9dad9c7225690a4aa5507a06c4d96625e61c7b825"
+  },
+  "torch_version": "2.5.1+cu124",
+  "numpy_version": "2.2.6",
+  "hostname": "d1011",
+  "slurm_job_id": "12434893",
+  "gpu": "Tesla V100-SXM2-32GB",
+  "metric_convention": "run 11597463: valid pixels; Euclidean 3-pixel edge; forward coordinate gradients with valid endpoints"
+}

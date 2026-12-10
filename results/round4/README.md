@@ -124,6 +124,7 @@ Rebuild both figures from the committed metrics with `python results/round4/make
 - `summary.csv` and `summarize.py`: one row per arm, split, training seed and report (single draw or K-draw ensemble), including the two ablations.
 - `base-4r-predictions.json`: the base reproduction check and residual statistics. The 642 MB HDF5 of predictions stays on Explorer at `/scratch/lyu.haor/round4/`.
 - `{diffusion,regression,flow,single}-seed{6180,6181,6182}/`: `config.json`, `history.jsonl`, `validation.json` and `complete.json`. Checkpoints are not in Git; they stay on Explorer at `/scratch/lyu.haor/round4/`.
+- Later controls, added after the headline tables: `flow-direct-seed{6180,6181,6182}/` (flow matching on the field without the 4R base), `single-symmetric-seed{6180,6181,6182}/` (single U-Net with the mirror symmetry built in) and the data-efficiency runs `single-f{0.1,0.25,0.5}-seed*/` and `single-symmetric-f0.5-seed6180/` (fixed nested subsets of the training designs, same 220,500 updates). Their evaluations follow the naming below. They are summarized in the top-level README and the [poster](../../poster/), not in `summary.csv`.
 - `eval-{arm}-{split}[-seed{N}][-recompute-eps|-steps100]/`: `metrics.json`, with per-design records in `per_design.json`. Seed 6180 has no seed suffix.
 - `accounting.txt`, `gpu-*.txt`, `logs/`: Slurm accounting, `nvidia-smi` output and job logs. Seed-run logs are `logs/r4-seed-*.log`.
 - `run_seed.sbatch`: the wrapper used for the A/B seed 6181/6182 training jobs.

@@ -1,0 +1,24 @@
+{
+  "smoke_test_only": false,
+  "stop_reason": "updates",
+  "total_train_seconds": 13283.324543287978,
+  "updates": 220500,
+  "target_updates": 220500,
+  "checkpoints": {
+    "best-field": {
+      "epoch": 260,
+      "sha256": "23a9a8ecd0c793295e2f8a7f9f3bdc03dbbcaa7d85143881f25f550d4462f2df",
+      "scores": {
+        "deterministic": {
+          "relative_l2": 0.028824824937613982,
+          "edge_relative_l2": 0.044551173944415254,
+          "gradient_relative_l2": 0.3788992116792248,
+          "masked_mse": 2.8486629925715293e-05,
+          "masked_mse_global": 2.8424646303588512e-05,
+          "designs": 881
+        }
+      }
+    }
+  },
+  "full_validation_seconds": 4.481287827715278
+}

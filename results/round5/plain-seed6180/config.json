@@ -1,0 +1,88 @@
+{
+  "config": "plain",
+  "data": "/courses/CS6180.202710/shared/final_proj_emfield/em2d_task.h5",
+  "output": "/scratch/lyu.haor/round5/plain-seed6180",
+  "resume": false,
+  "schedule": "warmup-cosine",
+  "lr": 0.001,
+  "min_lr": 1e-06,
+  "warmup_epochs": 5,
+  "epochs": 500,
+  "max_train_hours": 7.0,
+  "batch_size": 16,
+  "seed": 6180,
+  "device": "cuda",
+  "smoke": false,
+  "experiment": "deeponet-plain",
+  "network": {
+    "features": "plain",
+    "style": "mlp",
+    "width": 256,
+    "depth": 4,
+    "rank": 128
+  },
+  "schedule_config": {
+    "name": "warmup-cosine",
+    "total_updates": 220500,
+    "warmup_updates": 2205,
+    "peak_lr": 0.001,
+    "min_lr": 1e-06,
+    "start_factor": 0.1,
+    "milestones": [
+      0.6,
+      0.85
+    ],
+    "drop_factor": 0.1,
+    "plateau_factor": 0.5,
+    "plateau_patience": 2,
+    "plateau_threshold": 0.001
+  },
+  "max_updates": 220500,
+  "parameters": 528386,
+  "smoke_test_only": false,
+  "field_mean": [
+    -4.281219389667967e-06,
+    -0.055487245321273804
+  ],
+  "field_std": [
+    0.04956692457199097,
+    0.13088618218898773
+  ],
+  "normalization_fit": "valid training pixels only",
+  "data_sha256": "7670297247077ee223a572b724e45236a6970a1f38da02f9a96e074ca0215af2",
+  "split_hashes": {
+    "train": "bbfcb30ec079e64d2a1c28a6117a923e7b19ba748a284b9615f98b2d7cb79dec",
+    "val": "3eb7d13970aa039b8d2f4d0301e0f757aa9e7ab3123f573c77d7b404551b8aa9",
+    "test": "0e5366614d373d06b867f9d44cf12b26c96edd1aa424efb34f181dbadb4a6bae",
+    "test_extrap": "f01ca59624cc3861f3d5ccc193a7ec94ea2e6ecba92c6f3525caeacebcd0a408"
+  },
+  "objective": "masked MSE on the channel-standardized field over every valid pixel",
+  "precision": "float32",
+  "ema_decay": 0.999,
+  "gradient_clip": 1.0,
+  "weight_decay": 0.0,
+  "selection": "global masked field MSE (clipped to [-1, 1], masked pixels zero) on all validation designs, every epoch",
+  "source_sha256": {
+    "experiments-round-2/draw_study.py": "3ccb32463d0bb6ac90e473e37f420ad5bb53fca86c8013e99f93eef1c3c73b1a",
+    "experiments-round-2/freeze_selection.py": "326ada796521887f07257ba4103779145c4d3c7a39177af9148f6d3848a2c6d8",
+    "experiments-round-2/report.py": "a5a291e87560f44484cc4fc1a3e0c75a795c41ce783c5491b0d64c270f173825",
+    "experiments-round-2/run.py": "9ce62175fd5b4b6630689b2abe265294dd541d79f4506d6a300984531eab3840",
+    "experiments-round-2/support.py": "595183e9f791d42a428ca20a4501e191f9199e11196c7d5efae430757d1c5e3d",
+    "experiments-round-2/test_round2.py": "7cd80e4ce6e8f38aa60cdc6bd9159960e0fb11e18e61b30e7862f00dcb83d95c",
+    "experiments-round-2/train.py": "bc8a5e9a503f2ed499db85e73ddba37a9fe17983664d9cb610b084cfd1d03b5d",
+    "experiments/remaining/models.py": "20f12aa865ea5df055c579c30fd1669486b73f0ac1e31917cb76fb3d755a1172",
+    "experiments/pca_gp/metric_utils.py": "2a01afdadd13a245218d3ceb080001731fd5eb9566c9fbfc71347df0b9dd5bb7",
+    "experiments-round-5/choose.py": "631b73acea29a832ea44628d3bb5cdffa37ef9f26ab742d6bc9d69a7aae8520d",
+    "experiments-round-5/common.py": "d325e546b050611be330b9f53d653453cd4e6e39ffd7d93812531caa9bf49e98",
+    "experiments-round-5/evaluate.py": "dfb4af5ebc6a02e554e1bbd3d569bfa5720deb35025072ccf20a73736a71f5ae",
+    "experiments-round-5/test_deeponet.py": "08407b8b481024818304bf9e42260ed468d871da5f411f7de2655aa41ae907e8",
+    "experiments-round-5/train.py": "b359032b0514a84015588ee4f9c06a1f2bf0acfd1a91d48f3970f400be3c25d0",
+    "experiments-round-3/schedules.py": "fc995eb8e8545344379fb3a9dad9c7225690a4aa5507a06c4d96625e61c7b825"
+  },
+  "torch_version": "2.5.1+cu124",
+  "numpy_version": "2.2.6",
+  "hostname": "d1011",
+  "slurm_job_id": "12352132",
+  "gpu": "Tesla V100-SXM2-32GB",
+  "metric_convention": "run 11597463: valid pixels; Euclidean 3-pixel edge; forward coordinate gradients with valid endpoints"
+}

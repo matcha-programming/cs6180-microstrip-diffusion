@@ -1,0 +1,1 @@
+RESIDUAL_EVALUATED {"arm": "flow", "split": "test_extrap", "ddim_steps": 20, "single_draw_mean": {"relative_l2": 0.0064212101881712886, "edge_relative_l2": 0.007002658943314604, "gradient_relative_l2": 0.21572419825229752, "masked_mse": 6.729811309287379e-07}}

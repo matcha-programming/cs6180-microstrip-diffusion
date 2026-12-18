@@ -1,0 +1,97 @@
+{
+  "run": "/scratch/lyu.haor/round4/single-f0.5-seed6180",
+  "arm": "single",
+  "split": "test_extrap",
+  "designs": 979,
+  "checkpoint_epoch": 134,
+  "checkpoint_sha256": "3e5147040b9184b610f859bfe4b0df68d8d795158f1d670d0dc3ede56f925a76",
+  "ddim_steps": null,
+  "sampler_steps": null,
+  "steps_source": null,
+  "sampler": null,
+  "draw_seeds": [
+    6180
+  ],
+  "smoke_test_only": false,
+  "base_4r": {
+    "relative_l2": {
+      "mean": 0.011547781193136134,
+      "median": 0.009549080394208431,
+      "std": 0.0059187308229074346
+    },
+    "edge_relative_l2": {
+      "mean": 0.014966929674841105,
+      "median": 0.012943384237587452,
+      "std": 0.009472841440609637
+    },
+    "gradient_relative_l2": {
+      "mean": 0.21745809453013482,
+      "median": 0.2130555957555771,
+      "std": 0.0448193498203581
+    },
+    "masked_mse": {
+      "mean": 2.023458146219876e-06,
+      "median": 8.194276688300306e-07,
+      "std": 3.4847950442406835e-06
+    },
+    "designs": 979
+  },
+  "zero_residual_max_abs_metric_gap": 0.0,
+  "sampling_seconds_all_draws": 1.7832560427486897,
+  "single_draws": [
+    {
+      "relative_l2": {
+        "mean": 0.008684381812171625,
+        "median": 0.007429652381688356,
+        "std": 0.00448960977469675
+      },
+      "edge_relative_l2": {
+        "mean": 0.011010216028202208,
+        "median": 0.009190083481371403,
+        "std": 0.00906637938611722
+      },
+      "gradient_relative_l2": {
+        "mean": 0.20881154538114174,
+        "median": 0.20335020124912262,
+        "std": 0.044994408785879965
+      },
+      "masked_mse": {
+        "mean": 1.1325569156082726e-06,
+        "median": 5.107780225444003e-07,
+        "std": 2.4170059921860724e-06
+      },
+      "designs": 979
+    }
+  ],
+  "single_draw_mean": {
+    "relative_l2": 0.008684381812171625,
+    "edge_relative_l2": 0.011010216028202208,
+    "gradient_relative_l2": 0.20881154538114174,
+    "masked_mse": 1.1325569156082726e-06
+  },
+  "batch_one_seconds_per_draw_excluding_base": 0.00696604922413826,
+  "note_latency": "Complete prediction; this control does not use the 4R base.",
+  "source_sha256": {
+    "experiments-round-2/draw_study.py": "3ccb32463d0bb6ac90e473e37f420ad5bb53fca86c8013e99f93eef1c3c73b1a",
+    "experiments-round-2/freeze_selection.py": "326ada796521887f07257ba4103779145c4d3c7a39177af9148f6d3848a2c6d8",
+    "experiments-round-2/report.py": "a5a291e87560f44484cc4fc1a3e0c75a795c41ce783c5491b0d64c270f173825",
+    "experiments-round-2/run.py": "9ce62175fd5b4b6630689b2abe265294dd541d79f4506d6a300984531eab3840",
+    "experiments-round-2/support.py": "595183e9f791d42a428ca20a4501e191f9199e11196c7d5efae430757d1c5e3d",
+    "experiments-round-2/test_round2.py": "7cd80e4ce6e8f38aa60cdc6bd9159960e0fb11e18e61b30e7862f00dcb83d95c",
+    "experiments-round-2/train.py": "bc8a5e9a503f2ed499db85e73ddba37a9fe17983664d9cb610b084cfd1d03b5d",
+    "experiments/remaining/models.py": "20f12aa865ea5df055c579c30fd1669486b73f0ac1e31917cb76fb3d755a1172",
+    "experiments/pca_gp/metric_utils.py": "2a01afdadd13a245218d3ceb080001731fd5eb9566c9fbfc71347df0b9dd5bb7",
+    "experiments-round-4/base_predictions.py": "4f6723727c482d321c0f417d975106cf66ba4cc6e1c3ff689cf6e95e4d588ec5",
+    "experiments-round-4/common.py": "f64d29fa553c4953f60aa78f7127f264cc4a04f2dc37d71eead6f5a66bdcf0c9",
+    "experiments-round-4/evaluate.py": "5efba43c22493e50c0669468ff6fadf474ebc5cbeed8d0c30657dbc652af8f3f",
+    "experiments-round-4/test_residual.py": "a7b1274984912b624c486989ea14d4e49941e8dbb04aee05a2a60eeacf8e3513",
+    "experiments-round-4/train.py": "4865e296d0397b4de9ccf3db2ef8f18e7fecb7801cab9445653782e3d3c76387",
+    "experiments-round-3/schedules.py": "fc995eb8e8545344379fb3a9dad9c7225690a4aa5507a06c4d96625e61c7b825"
+  },
+  "torch_version": "2.5.1+cu124",
+  "numpy_version": "2.2.6",
+  "hostname": "d1011",
+  "slurm_job_id": "12385128",
+  "gpu": "Tesla V100-SXM2-32GB",
+  "metric_convention": "run 11597463: valid pixels; Euclidean 3-pixel edge; forward coordinate gradients with valid endpoints"
+}

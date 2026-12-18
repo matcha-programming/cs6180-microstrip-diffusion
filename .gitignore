@@ -1,1 +1,9 @@
 /runs/
+CLAUDE.md
+TODO.md
+teammate-request-*.md
+.DS_Store
+
+# Poster build files: template copy, intermediates and the editable deck
+poster/build/
+poster/*.pptx
